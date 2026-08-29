@@ -136,6 +136,38 @@ public abstract class StreamsCommandsTestBase extends UnifiedJedisCommandsTestBa
   }
 
   @Test
+  public void xaddWithUpperHalfUnsignedId() {
+    // Stream IDs are two unsigned 64-bit integers; the reply builders funnel every echoed ID
+    // back through StreamEntryID(String), which used to reject values above 2^63-1.
+    StreamEntryID specificId = new StreamEntryID("0-18446744073709551615");
+    assertEquals(specificId, jedis.xadd(STREAM_KEY_1, specificId, HASH_1));
+
+    List<StreamEntry> range = jedis.xrange(STREAM_KEY_1, "-", "+");
+    assertThat(range, hasSize(1));
+    assertEquals("0-18446744073709551615", range.get(0).getID().toString());
+    assertEquals(HASH_1, range.get(0).getFields());
+
+    List<Map.Entry<String, List<StreamEntry>>> read = jedis.xread(
+      XReadParams.xReadParams().count(1),
+      singletonMap(STREAM_KEY_1, new StreamEntryID("0-9223372036854775807")));
+    assertThat(read, hasSize(1));
+    assertEquals(specificId, read.get(0).getValue().get(0).getID());
+  }
+
+  @Test
+  public void xaddWithUpperHalfUnsignedIdComponents() {
+    // 2^63 is negative as a signed long, so the components must be formatted unsigned
+    long sequence = Long.parseUnsignedLong("9223372036854775808");
+    StreamEntryID resultId = jedis.xadd(STREAM_KEY_1,
+      XAddParams.xAddParams().id(0L, sequence), HASH_1);
+    assertEquals("0-9223372036854775808", resultId.toString());
+
+    List<StreamEntry> range = jedis.xrange(STREAM_KEY_1, "-", "+");
+    assertThat(range, hasSize(1));
+    assertEquals(resultId, range.get(0).getID());
+  }
+
+  @Test
   public void xaddWithParams() {
     // Test XADD with maxLen parameter
     populateTestStreamWithValues(STREAM_KEY_1, 5, HASH_1);

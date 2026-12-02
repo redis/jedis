@@ -619,7 +619,7 @@ public class JedisClusterInfoCache {
   /**
    * Returns the pool of every node that the current topology records as a replica. Empty for a
    * client that does not track replicas, see {@link #getSlotReplicaPools(int)}.
-   * @since 8.1
+   * @since 8.2
    */
   public Map<String, ConnectionPool> getReplicaNodes() {
     r.lock();

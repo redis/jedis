@@ -8,7 +8,9 @@ import java.util.HashSet;
 import java.util.Set;
 
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
 
 import redis.clients.jedis.ClusterCommandObjects;
 import redis.clients.jedis.DefaultJedisClientConfig;
@@ -17,6 +19,7 @@ import redis.clients.jedis.Endpoints;
 import redis.clients.jedis.HostAndPort;
 import redis.clients.jedis.RedisClusterClient;
 import redis.clients.jedis.RedisProtocol;
+import redis.clients.jedis.util.TestKeyRegistry;
 
 /**
  * Routing of the commands that {@link RedisClusterClient} sends through
@@ -26,17 +29,22 @@ public class ClusterReplicaRoutingIT {
 
   private static final RedisProtocol PROTOCOL = RedisProtocol.RESP3;
 
-  private static final String KEY = "replica-routing-it";
-
   private static final ClusterCommandObjects commandObjects = new ClusterCommandObjects(PROTOCOL);
 
   private static EndpointConfig endpoint;
   private static Set<HostAndPort> nodes;
 
+  private TestKeyRegistry keys;
+
   @BeforeAll
   public static void setUpClass() {
     endpoint = Endpoints.getRedisEndpoint("cluster-stable");
     nodes = new HashSet<>(endpoint.getHostsAndPorts());
+  }
+
+  @BeforeEach
+  public void setUp(TestInfo testInfo) {
+    keys = TestKeyRegistry.create(testInfo);
   }
 
   @Test
@@ -58,11 +66,14 @@ public class ClusterReplicaRoutingIT {
   @Test
   public void keyedCommandReadsItsValueWhenNoReplicaIsRecorded() {
     try (RedisClusterClient client = clusterClient(false)) {
-      assertEquals("OK", client.set(KEY, "value"));
+      String key = keys.key("key");
+      try {
+        assertEquals("OK", client.set(key, "value"));
 
-      assertEquals("value", client.executeCommandToReplica(commandObjects.get(KEY)));
-
-      client.del(KEY);
+        assertEquals("value", client.executeCommandToReplica(commandObjects.get(key)));
+      } finally {
+        keys.cleanup(client);
+      }
     }
   }
 

@@ -10,6 +10,7 @@ import static redis.clients.jedis.timeseries.TimeSeriesProtocol.PLUS;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.AGGREGATION;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.EXCLUDEEMPTY;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.FILTER;
+import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.SELECTED_LABELS;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.WITHLABELS;
 import static redis.clients.jedis.util.CommandArgumentsMatchers.containsArguments;
 import static redis.clients.jedis.util.CommandArgumentsMatchers.hasArgument;
@@ -169,6 +170,28 @@ public class TSMRangeParamsTest {
           .filter("l=v");
       assertEquals(withExclude, withExcludeAgain);
       assertEquals(withExclude.hashCode(), withExcludeAgain.hashCode());
+    }
+  }
+
+  @Nested
+  class SelectedLabelsTests {
+
+    @Test
+    public void emptySelectedLabelsAreOmitted() {
+      TSMRangeParams params = TSMRangeParams.multiRangeParams().selectedLabels().filter("l=v");
+      CommandArguments args = new CommandArguments(TimeSeriesCommand.MRANGE);
+      params.addParams(args);
+
+      assertThat(args, not(containsArguments(SELECTED_LABELS)));
+    }
+
+    @Test
+    public void selectedLabelsAreSent() {
+      TSMRangeParams params = TSMRangeParams.multiRangeParams().selectedLabels("a").filter("l=v");
+      CommandArguments args = new CommandArguments(TimeSeriesCommand.MRANGE);
+      params.addParams(args);
+
+      assertThat(args, containsArguments(SELECTED_LABELS));
     }
   }
 }

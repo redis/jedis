@@ -283,7 +283,7 @@ public class TSMRangeParams implements IParams {
 
     if (withLabels) {
       args.add(WITHLABELS);
-    } else if (selectedLabels != null) {
+    } else if (selectedLabels != null && selectedLabels.length > 0) {
       args.add(SELECTED_LABELS);
       for (String label : selectedLabels) {
         args.add(label);

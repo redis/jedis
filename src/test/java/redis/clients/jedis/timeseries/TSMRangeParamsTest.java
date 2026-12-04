@@ -10,6 +10,7 @@ import static redis.clients.jedis.timeseries.TimeSeriesProtocol.PLUS;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.AGGREGATION;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.EXCLUDEEMPTY;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.FILTER;
+import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.SELECTED_LABELS;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.WITHLABELS;
 import static redis.clients.jedis.util.CommandArgumentsMatchers.containsArguments;
 import static redis.clients.jedis.util.CommandArgumentsMatchers.hasArgument;
@@ -111,6 +112,31 @@ public class TSMRangeParamsTest {
       assertThat(args, hasArguments(TimeSeriesCommand.MRANGE, RawableFactory.from(MINUS),
         RawableFactory.from(PLUS), FILTER, RawableFactory.from("l=v")));
       assertThat(args, not(hasArgument(3, AGGREGATION)));
+    }
+
+    @Test
+    public void emptySelectedLabelsAreOmitted() {
+      TSMRangeParams params = TSMRangeParams.multiRangeParams().selectedLabels().filter("l=v");
+      CommandArguments args = new CommandArguments(TimeSeriesCommand.MRANGE);
+      params.addParams(args);
+
+      // Expected: TS.MRANGE - + FILTER l=v (no SELECTED_LABELS)
+      assertThat(args, hasArguments(TimeSeriesCommand.MRANGE, RawableFactory.from(MINUS),
+        RawableFactory.from(PLUS), FILTER, RawableFactory.from("l=v")));
+    }
+
+    @Test
+    public void selectedLabelsAreEmittedBeforeFilter() {
+      TSMRangeParams params = TSMRangeParams.multiRangeParams().selectedLabels("a", "b")
+          .filter("l=v");
+      CommandArguments args = new CommandArguments(TimeSeriesCommand.MRANGE);
+      params.addParams(args);
+
+      // Expected: TS.MRANGE - + SELECTED_LABELS a b FILTER l=v
+      assertThat(args,
+        hasArguments(TimeSeriesCommand.MRANGE, RawableFactory.from(MINUS),
+          RawableFactory.from(PLUS), SELECTED_LABELS, RawableFactory.from("a"),
+          RawableFactory.from("b"), FILTER, RawableFactory.from("l=v")));
     }
   }
 

@@ -267,7 +267,7 @@ public class TSMRangeParams implements IParams {
       args.add(LATEST);
     }
 
-    if (filterByTimestamps != null) {
+    if (filterByTimestamps != null && filterByTimestamps.length > 0) {
       args.add(FILTER_BY_TS);
       for (long ts : filterByTimestamps) {
         args.add(toByteArray(ts));

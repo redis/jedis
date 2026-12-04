@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.MINUS;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.PLUS;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.AGGREGATION;
+import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.FILTER_BY_TS;
 import static redis.clients.jedis.util.CommandArgumentsMatchers.hasArgument;
 import static redis.clients.jedis.util.CommandArgumentsMatchers.hasArgumentCount;
 import static redis.clients.jedis.util.CommandArgumentsMatchers.hasArguments;
@@ -116,6 +117,31 @@ public class TSRangeParamsTest {
       assertThat(args, hasArguments(TimeSeriesCommand.RANGE, RawableFactory.from(MINUS),
         RawableFactory.from(PLUS)));
       assertThat(args, not(hasArgument(3, AGGREGATION)));
+    }
+
+    @Test
+    public void filterByTSEmptyIsOmitted() {
+      TSRangeParams params = TSRangeParams.rangeParams().filterByTS();
+      CommandArguments args = new CommandArguments(TimeSeriesCommand.RANGE);
+      params.addParams(args);
+
+      // Expected: TS.RANGE - + (no FILTER_BY_TS)
+      assertThat(args, hasArgumentCount(3));
+      assertThat(args, hasArguments(TimeSeriesCommand.RANGE, RawableFactory.from(MINUS),
+        RawableFactory.from(PLUS)));
+    }
+
+    @Test
+    public void filterByTSEmitsTimestamps() {
+      TSRangeParams params = TSRangeParams.rangeParams().filterByTS(100L, 200L);
+      CommandArguments args = new CommandArguments(TimeSeriesCommand.RANGE);
+      params.addParams(args);
+
+      // Expected: TS.RANGE - + FILTER_BY_TS 100 200
+      assertThat(args, hasArgumentCount(6));
+      assertThat(args,
+        hasArguments(TimeSeriesCommand.RANGE, RawableFactory.from(MINUS), RawableFactory.from(PLUS),
+          FILTER_BY_TS, RawableFactory.from(100L), RawableFactory.from(200L)));
     }
   }
 }

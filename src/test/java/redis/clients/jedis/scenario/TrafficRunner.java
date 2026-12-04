@@ -49,6 +49,10 @@ final class TrafficRunner {
     final String key;
     final int slot;
     final Throwable error;
+    /**
+     * {@link System#nanoTime()} when the failure was recorded, to place it relative to an effect.
+     */
+    final long atNanos = System.nanoTime();
 
     Failure(String key, Throwable error) {
       this.key = key;

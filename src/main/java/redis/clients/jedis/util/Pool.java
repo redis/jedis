@@ -3,9 +3,13 @@ package redis.clients.jedis.util;
 import org.apache.commons.pool2.PooledObjectFactory;
 import org.apache.commons.pool2.impl.GenericObjectPool;
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import redis.clients.jedis.exceptions.JedisException;
 
 public class Pool<T> extends GenericObjectPool<T> {
+
+  private static final Logger logger = LoggerFactory.getLogger(Pool.class);
 
   // Legacy
   public Pool(GenericObjectPoolConfig<T> poolConfig, PooledObjectFactory<T> factory) {
@@ -61,7 +65,11 @@ public class Pool<T> extends GenericObjectPool<T> {
     try {
       super.invalidateObject(resource);
     } catch (Exception e) {
-      throw new JedisException("Could not return the broken resource to the pool", e);
+      // The resource is already broken and unusable, so a failure here is nothing the caller
+      // could act on. Since commons-pool2 2.13.x (POOL-431), invalidateObject() unconditionally
+      // tries to replenish the pool, so with the server down the replacement connect fails and
+      // the exception would escape out of Jedis#close(). Log and continue.
+      logger.warn("Could not return the broken resource to the pool", e);
     }
   }
 

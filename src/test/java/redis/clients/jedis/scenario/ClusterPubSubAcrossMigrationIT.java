@@ -33,6 +33,9 @@ import redis.clients.jedis.Connection;
 import redis.clients.jedis.HostAndPort;
 import redis.clients.jedis.JedisShardedPubSub;
 import redis.clients.jedis.MaintNotificationsTestSupport;
+import redis.clients.jedis.MaintNotificationsTestSupport.ReceivedEvent;
+import redis.clients.jedis.MaintNotificationsTestSupport.ReceivedEvents;
+import redis.clients.jedis.PushMessageTypes;
 import redis.clients.jedis.RedisClusterClient;
 import redis.clients.jedis.exceptions.JedisConnectionException;
 import redis.clients.jedis.scenario.PubSubRunner.Subscriber;
@@ -63,6 +66,8 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
   private static final long PARTIAL_UNSUBSCRIBE_SETTLE_MS = 3_000;
   /** How long the kept channel must keep delivering, and the dropped one stay silent. */
   private static final long PARTIAL_UNSUBSCRIBE_WINDOW_MS = 10_000;
+  /** With notifications on: from the effect done to the slot map matching the server's. */
+  private static final long SMIGRATED_APPLIED_TIMEOUT_MS = 30_000;
   private static final long PUBLISH_INTERVAL_MS = 50;
   private static final long RESUBSCRIBE_PAUSE_MS = 200;
   private static final long UNSUBSCRIBE_GRACE_MS = 3_000;
@@ -175,11 +180,16 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
   }
 
   /**
-   * S9.3. Two shard channels of one slot on one connection per shard. After the effect, and after
-   * both deliver again, one of the two is unsubscribed: the server has to confirm it with one
-   * subscription left, the other channel has to keep delivering on the same connection and the
-   * unsubscribed one has to go silent. Closing the connection is no way out here, so an unanswered
-   * {@code SUNSUBSCRIBE} is a failure of this test.
+   * S9.3. Partial unsubscribe on a connection that is on the slot's owner after the effect:
+   * <ol>
+   * <li>two shard channels of one slot are subscribed on one connection per shard;</li>
+   * <li>the effect runs;</li>
+   * <li>the client's slot map is brought up to date: by a refresh with notifications off, by
+   * {@code SMIGRATED} alone with them on (both the push and the resulting map are checked);</li>
+   * <li>every pair not connected to its slot's owner is re-opened there with both channels;</li>
+   * <li>one channel is unsubscribed: the server confirms it with one subscription left, the other
+   * keeps delivering on the same connection and the unsubscribed one goes silent.</li>
+   * </ol>
    */
   @ParameterizedTest(name = "{0} sch={1}")
   @MethodSource("allRows")
@@ -194,7 +204,8 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
     for (int i = 0; i < ranges.size(); i++) {
       assertEquals(JedisClusterCRC16.getSlot(kept.get(i)),
         JedisClusterCRC16.getSlot(dropped.get(i)), "both channels of a pair are in one slot");
-      pairs.add(new ChannelPair(subject, kept.get(i), dropped.get(i)));
+      // with notifications on, only SMIGRATED may move the client's slot map
+      pairs.add(new ChannelPair(subject, kept.get(i), dropped.get(i), sch == SchMode.OFF));
     }
 
     AtomicBoolean publishing = new AtomicBoolean(true);
@@ -218,6 +229,7 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
 
     Observations observations = new Observations();
     try {
+      // 1. subscribe
       for (ChannelPair pair : pairs) {
         pair.thread.start();
       }
@@ -227,14 +239,49 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
         BASELINE_DELIVERY_TIMEOUT_MS);
       assertTrue(silent.isEmpty(), "no delivery before the effect: " + silent);
 
+      // 2. the effect
       faultInjector.triggerEffect(database, scenario);
 
-      long afterEffect = System.nanoTime();
-      List<ChannelPair> lagging = lagging(pairs, pair -> pair.deliveredOnBothAfter(afterEffect),
-        DELIVERY_RESUMES_TIMEOUT_MS);
-      observations.check("every pair receives on both channels again after the effect",
-        () -> assertTrue(lagging.isEmpty(), lagging.toString()));
+      // 3. the client's slot map
+      if (sch == SchMode.ON) {
+        boolean followed = routesLikeServer(subject, SMIGRATED_APPLIED_TIMEOUT_MS);
+        List<ReceivedEvent> sMigrated = pairs.stream().flatMap(pair -> pair.events().stream())
+            .filter(event -> PushMessageTypes.SMIGRATED.equals(event.type))
+            .collect(Collectors.toList());
+        log.info("{} sch=ON: SMIGRATED read on the subscription connections: {}", scenario,
+          sMigrated);
+        observations.check("SMIGRATED is received on a subscription connection",
+          () -> assertTrue(!sMigrated.isEmpty(), "events: " + pairs.stream()
+              .flatMap(pair -> pair.events().stream()).collect(Collectors.toList())));
+        observations.check(
+          "the client's slot map follows the server's through SMIGRATED, without a refresh",
+          () -> assertTrue(followed, "still routed differently " + SMIGRATED_APPLIED_TIMEOUT_MS
+              + " ms after the effect; stale slots of the pairs: " + staleRoutes(subject, pairs)));
+        if (!followed) {
+          // reported above; refresh so the partial unsubscribe is still measured on the owner
+          subject.refreshClusterTopology();
+        }
+      } else {
+        subject.refreshClusterTopology();
+      }
+      HostAndPort[] server = awaitTopologyConverged(subject);
 
+      // 4. both channels on the slot's owner
+      long reconnecting = System.nanoTime();
+      for (ChannelPair pair : pairs) {
+        if (!server[pair.slot].equals(pair.connectedTo)) {
+          log.info("{} sch={}: slot {} is subscribed on {}, its owner is {}; re-opening", scenario,
+            sch, pair.slot, pair.connectedTo, server[pair.slot]);
+          pair.reopen();
+        }
+      }
+      List<ChannelPair> misplaced = lagging(pairs, pair -> pair.reopened()
+          && server[pair.slot].equals(pair.connectedTo) && pair.deliveredOnBothAfter(reconnecting),
+        DELIVERY_RESUMES_TIMEOUT_MS);
+      assertTrue(misplaced.isEmpty(),
+        "not subscribed to both channels on the slot's owner: " + misplaced);
+
+      // 5. partial unsubscribe
       for (ChannelPair pair : pairs) {
         pair.unsubscribeDropped();
       }
@@ -249,6 +296,8 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
           () -> assertEquals(1, pair.remainingAfterUnsubscribe, pair.toString()));
         observations.check(name + " keeps receiving on the channel it kept",
           () -> assertTrue(pair.keptSinceSettled() > 0, pair.toString()));
+        observations.check(name + " kept its connection across the partial unsubscribe",
+          () -> assertEquals(pair.opensAtUnsubscribe, pair.opens.get(), pair.toString()));
         observations.check(name + " receives nothing more on the channel it unsubscribed",
           () -> assertEquals(0, pair.droppedSinceSettled(), pair.toString()));
       }
@@ -270,6 +319,33 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
     observations.assertAllPassed();
   }
 
+  /** Whether {@code client} routes every slot like the server within the timeout. */
+  private boolean routesLikeServer(RedisClusterClient client, long timeoutMillis) {
+    long deadline = System.nanoTime() + timeoutMillis * 1_000_000L;
+    do {
+      verification.refreshClusterTopology();
+      if (Arrays.equals(ownersBySlot(client), ownersBySlot(verification))) {
+        return true;
+      }
+      sleepQuietly(RESUBSCRIBE_PAUSE_MS);
+    } while (System.nanoTime() - deadline < 0);
+    return false;
+  }
+
+  /** The pairs' slots the client routes to another node than the server, with both owners. */
+  private List<String> staleRoutes(RedisClusterClient client, List<ChannelPair> pairs) {
+    HostAndPort[] routed = ownersBySlot(client);
+    HostAndPort[] server = ownersBySlot(verification);
+    List<String> stale = new ArrayList<>();
+    for (ChannelPair pair : pairs) {
+      if (!server[pair.slot].equals(routed[pair.slot])) {
+        stale.add(
+          "slot " + pair.slot + ": client " + routed[pair.slot] + ", server " + server[pair.slot]);
+      }
+    }
+    return stale;
+  }
+
   /** The pairs for which {@code done} does not hold within the timeout. */
   private static List<ChannelPair> lagging(List<ChannelPair> pairs, Predicate<ChannelPair> done,
       long timeoutMillis) {
@@ -286,16 +362,25 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
   }
 
   /**
-   * One connection subscribed to two shard channels of one slot, re-opened whenever it ends. Once
-   * {@link #unsubscribeDropped()} was called a re-opened connection subscribes to the kept channel
-   * only.
+   * One connection subscribed to two shard channels of one slot, re-opened whenever it ends on the
+   * node the client routes the slot to at that moment. Maintenance pushes read on its connections
+   * are recorded. Once {@link #unsubscribeDropped()} was called a re-opened connection subscribes
+   * to the kept channel only.
    */
   private static final class ChannelPair {
     final String kept;
     final String dropped;
     final int slot;
     private final RedisClusterClient subject;
+    private final boolean refreshAfterFailedSubscribe;
     private final Thread thread;
+    /** Connections opened, whether or not the subscription was confirmed. */
+    private final AtomicInteger opens = new AtomicInteger();
+    private final List<ReceivedEvents> recordings = Collections.synchronizedList(new ArrayList<>());
+    /** The node the client routed the slot to when the current connection was taken. */
+    private volatile HostAndPort connectedTo;
+    private volatile int opensBeforeReopen = -1;
+    private volatile int opensAtUnsubscribe = -1;
     private final AtomicLong keptCount = new AtomicLong();
     private final AtomicLong droppedCount = new AtomicLong();
     private final AtomicInteger subscriptions = new AtomicInteger();
@@ -313,8 +398,10 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
     private volatile boolean closedAtStop;
     private volatile String stuckIn;
 
-    ChannelPair(RedisClusterClient subject, String kept, String dropped) {
+    ChannelPair(RedisClusterClient subject, String kept, String dropped,
+        boolean refreshAfterFailedSubscribe) {
       this.subject = subject;
+      this.refreshAfterFailedSubscribe = refreshAfterFailedSubscribe;
       this.kept = kept;
       this.dropped = dropped;
       this.slot = JedisClusterCRC16.getSlot(kept);
@@ -325,7 +412,11 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
     private void loop() {
       while (running) {
         AtomicBoolean confirmed = new AtomicBoolean();
+        HostAndPort routedTo = MaintNotificationsTestSupport.slotOwner(subject, slot);
         try (Connection opened = subject.getConnectionFromSlot(slot)) {
+          recordings.add(MaintNotificationsTestSupport.record(opened));
+          connectedTo = routedTo;
+          opens.incrementAndGet();
           notes.add("on " + MaintNotificationsTestSupport.remotePeer(opened));
           JedisShardedPubSub opening = new JedisShardedPubSub() {
             @Override
@@ -366,7 +457,7 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
             return;
           }
           notes.add(e.getClass().getSimpleName() + ": " + e.getMessage());
-          if (!confirmed.get()) {
+          if (!confirmed.get() && refreshAfterFailedSubscribe) {
             try {
               subject.refreshClusterTopology();
             } catch (RuntimeException refreshFailed) {
@@ -385,8 +476,36 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
           && droppedAtNanos - sinceNanos > 0;
     }
 
+    /** Every maintenance push read on any of this pair's connections. */
+    List<ReceivedEvent> events() {
+      List<ReceivedEvent> all = new ArrayList<>();
+      synchronized (recordings) {
+        for (ReceivedEvents recording : recordings) {
+          all.addAll(recording.all());
+        }
+      }
+      return all;
+    }
+
+    /** Closes the connection so the loop opens a new one where the client routes the slot now. */
+    void reopen() {
+      opensBeforeReopen = opens.get();
+      notes.add("re-opening on the slot's owner");
+      try {
+        connection.disconnect();
+      } catch (RuntimeException e) {
+        // already closed
+      }
+    }
+
+    /** True when no re-open was asked for, or a connection was opened since it was. */
+    boolean reopened() {
+      return opensBeforeReopen < 0 || opens.get() > opensBeforeReopen;
+    }
+
     void unsubscribeDropped() {
       unsubscribeRequested = true;
+      opensAtUnsubscribe = opens.get();
       notes.add("sunsubscribe " + dropped);
       try {
         listener.sunsubscribe(dropped);
@@ -448,9 +567,10 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
     public String toString() {
       return "slot " + slot + " [" + kept + ", " + dropped + "]: " + keptCount.get() + " kept / "
           + droppedCount.get() + " dropped received, " + subscriptions.get()
-          + " subscription(s), partial unsubscribe left " + remainingAfterUnsubscribe
-          + ", since settle " + keptSinceSettled() + " kept / " + droppedSinceSettled()
-          + " dropped, notes " + notes + (closedAtStop ? ", closed at stop" : "")
+          + " subscription(s) on " + opens.get() + " connection(s), now on " + connectedTo
+          + ", partial unsubscribe left " + remainingAfterUnsubscribe + ", since settle "
+          + keptSinceSettled() + " kept / " + droppedSinceSettled() + " dropped, notes " + notes
+          + (closedAtStop ? ", closed at stop" : "")
           + (stuckIn == null ? "" : ", STUCK in " + stuckIn);
     }
   }

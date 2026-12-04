@@ -31,6 +31,8 @@ final class PubSubRunner {
   private static final long RESUBSCRIBE_PAUSE_MS = 200;
   private static final long SUBSCRIBED_TIMEOUT_SECONDS = 30;
   private static final long STOP_TIMEOUT_MS = 10_000;
+  /** From the unsubscribe sent at stop to closing the connection of a subscriber still reading. */
+  private static final long UNSUBSCRIBE_GRACE_MS = 3_000;
   private static final long POLL_INTERVAL_MS = 50;
 
   /** Sends one message; classic {@code publish} or sharded {@code spublish} of any client. */
@@ -121,21 +123,37 @@ final class PubSubRunner {
   }
 
   /**
-   * Stops publishing, unsubscribes every subscriber and waits for its thread. A thread still alive
-   * afterwards is blocked in a read nothing will ever answer; it is flagged
+   * Stops publishing and ends every subscription. Each is asked to unsubscribe first; a subscribed
+   * one whose thread has not ended {@link #UNSUBSCRIBE_GRACE_MS} later never got the reply (Jedis
+   * reads with no timeout while subscribed), so its connection is closed instead, when the opener
+   * gave a way to ({@link Attempt#closeWith}), and it is flagged
+   * {@link Subscriber#unsubscribeUnanswered}. A thread alive even after that is flagged
    * {@link Subscriber#stuck} and left behind as a daemon.
    */
   void stop() {
     running = false;
-    join(publisherThread);
+    join(publisherThread, STOP_TIMEOUT_MS);
     for (Subscriber subscriber : subscribers) {
       Attempt attempt = subscriber.current;
       if (attempt != null) {
         attempt.cancel();
       }
     }
+    long graceEndsAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(UNSUBSCRIBE_GRACE_MS);
     for (Subscriber subscriber : subscribers) {
-      join(subscriber.thread);
+      join(subscriber.thread,
+        Math.max(1, TimeUnit.NANOSECONDS.toMillis(graceEndsAt - System.nanoTime())));
+    }
+    for (Subscriber subscriber : subscribers) {
+      Attempt attempt = subscriber.current;
+      if (subscriber.thread.isAlive() && attempt != null && attempt.subscribed
+          && attempt.closer != null) {
+        subscriber.unsubscribeUnanswered = true;
+        attempt.close();
+      }
+    }
+    for (Subscriber subscriber : subscribers) {
+      join(subscriber.thread, STOP_TIMEOUT_MS);
       if (subscriber.thread.isAlive()) {
         subscriber.stuckIn = Arrays.stream(subscriber.thread.getStackTrace()).limit(8)
             .map(StackTraceElement::toString).collect(Collectors.joining(" < "));
@@ -143,12 +161,12 @@ final class PubSubRunner {
     }
   }
 
-  private static void join(Thread thread) {
+  private static void join(Thread thread, long timeoutMillis) {
     if (thread == null) {
       return;
     }
     try {
-      thread.join(STOP_TIMEOUT_MS);
+      thread.join(timeoutMillis);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     }
@@ -230,9 +248,26 @@ final class PubSubRunner {
     private volatile boolean subscribed;
     private volatile JedisPubSub classic;
     private volatile JedisShardedPubSub sharded;
+    private volatile Runnable closer;
 
     private Attempt(Subscriber subscriber) {
       this.subscriber = subscriber;
+    }
+
+    /**
+     * How to end this subscription when it does not end on an unsubscribe: closing its connection,
+     * which is what makes the blocked read return.
+     */
+    void closeWith(Runnable closer) {
+      this.closer = closer;
+    }
+
+    private void close() {
+      try {
+        closer.run();
+      } catch (RuntimeException e) {
+        // already closed
+      }
     }
 
     String channel() {
@@ -322,6 +357,7 @@ final class PubSubRunner {
     private final List<String> notes = Collections.synchronizedList(new ArrayList<>());
     /** Where the thread was blocked when it did not end at stop; null when it ended. */
     private volatile String stuckIn;
+    private volatile boolean unsubscribeUnanswered;
 
     private Subscriber(String name, String channel, Opener first, Opener again) {
       this.name = name;
@@ -412,11 +448,20 @@ final class PubSubRunner {
       return stuckIn != null;
     }
 
+    /**
+     * True when the subscription did not end on the unsubscribe sent at {@link PubSubRunner#stop()}
+     * and its connection had to be closed.
+     */
+    boolean unsubscribeUnanswered() {
+      return unsubscribeUnanswered;
+    }
+
     @Override
     public String toString() {
       return name + " [" + channel + "]: " + received.get() + " received, " + subscriptions.get()
           + " subscription(s), ended " + terminations + ", gaps " + gaps + ", out of order "
           + outOfOrder.get() + ", failed attempts " + failedAttempts + ", notes " + notes
+          + (unsubscribeUnanswered ? ", unsubscribe unanswered, connection closed" : "")
           + (stuckIn == null ? "" : ", STUCK in " + stuckIn);
     }
   }

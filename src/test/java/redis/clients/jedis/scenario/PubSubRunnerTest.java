@@ -145,6 +145,36 @@ public class PubSubRunnerTest {
     assertFalse(lost.failedAttempts().isEmpty());
   }
 
+  @Test
+  @Timeout(30)
+  void aSubscriptionThatIgnoresTheUnsubscribeIsEndedByClosingItsConnection() {
+    AtomicBoolean closed = new AtomicBoolean();
+    PubSubRunner.Opener deaf = attempt -> {
+      attempt.closeWith(() -> closed.set(true));
+      JedisPubSub listener = attempt.classic();
+      listener.onSubscribe(attempt.channel(), 1);
+      listeners.add(listener);
+      // like a read with no timeout: only the closed connection ends it
+      while (!closed.get()) {
+        sleep(5);
+      }
+      listeners.remove(listener);
+      throw new JedisConnectionException("Socket closed");
+    };
+    Subscriber silent = runner.addSubscriber("deaf", "a", deaf, deaf);
+    Subscriber steady = runner.addSubscriber("steady", "b", this::subscribe, this::subscribe);
+    runner.start();
+    assertTrue(runner.awaitDeliveredAfter(System.nanoTime(), TIMEOUT_MS).isEmpty());
+
+    runner.stop();
+
+    assertTrue(closed.get());
+    assertTrue(silent.unsubscribeUnanswered(), silent.toString());
+    assertFalse(silent.stuck(), silent.toString());
+    assertTrue(silent.terminations().isEmpty(), "ending at stop is not a termination: " + silent);
+    assertFalse(steady.unsubscribeUnanswered(), steady.toString());
+  }
+
   private static void sleep(long millis) {
     try {
       Thread.sleep(millis);

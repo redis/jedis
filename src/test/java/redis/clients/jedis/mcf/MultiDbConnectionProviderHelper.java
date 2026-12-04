@@ -22,11 +22,6 @@ public class MultiDbConnectionProviderHelper {
     provider.periodicFailbackCheck();
   }
 
-  public static Endpoint switchToHealthyDatabase(MultiDbConnectionProvider provider,
-      SwitchReason reason, MultiDbConnectionProvider.Database iterateFrom) {
-    return provider.switchToHealthyDatabase(reason, iterateFrom);
-  }
-
   public static MultiDbConnectionProvider.Database waitForInitializationPolicy(
       MultiDbConnectionProvider provider, StatusTracker statusTracker) {
     return provider.waitForInitializationPolicy(statusTracker);

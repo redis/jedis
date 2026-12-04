@@ -49,7 +49,7 @@ public class ClientKillParams implements IParams {
   }
 
   public ClientKillParams addr(String ip, int port) {
-    return addParam(Keyword.ADDR, ip + ':' + port);
+    return addParam(Keyword.ADDR, formatAddr(ip, port));
   }
 
   public ClientKillParams skipMe(SkipMe skipMe) {
@@ -65,7 +65,7 @@ public class ClientKillParams implements IParams {
   }
 
   public ClientKillParams laddr(String ip, int port) {
-    return addParam(Keyword.LADDR, ip + ':' + port);
+    return addParam(Keyword.LADDR, formatAddr(ip, port));
   }
 
   /**
@@ -76,6 +76,14 @@ public class ClientKillParams implements IParams {
    */
   public ClientKillParams maxAge(long maxAge) {
     return addParam(Keyword.MAXAGE, maxAge);
+  }
+
+  // Redis formats IPv6 addresses as [ip]:port and matches ADDR/LADDR by exact string.
+  private static String formatAddr(String ip, int port) {
+    if (ip.indexOf(':') >= 0 && !ip.startsWith("[")) {
+      return "[" + ip + "]:" + port;
+    }
+    return ip + ':' + port;
   }
 
   @Override

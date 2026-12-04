@@ -113,6 +113,31 @@ public class TSMRangeParamsTest {
         RawableFactory.from(PLUS), FILTER, RawableFactory.from("l=v")));
       assertThat(args, not(hasArgument(3, AGGREGATION)));
     }
+
+    @Test
+    public void emptySelectedLabelsAreOmitted() {
+      TSMRangeParams params = TSMRangeParams.multiRangeParams().selectedLabels().filter("l=v");
+      CommandArguments args = new CommandArguments(TimeSeriesCommand.MRANGE);
+      params.addParams(args);
+
+      // Expected: TS.MRANGE - + FILTER l=v (no SELECTED_LABELS)
+      assertThat(args, hasArguments(TimeSeriesCommand.MRANGE, RawableFactory.from(MINUS),
+        RawableFactory.from(PLUS), FILTER, RawableFactory.from("l=v")));
+    }
+
+    @Test
+    public void selectedLabelsAreEmittedBeforeFilter() {
+      TSMRangeParams params = TSMRangeParams.multiRangeParams().selectedLabels("a", "b")
+          .filter("l=v");
+      CommandArguments args = new CommandArguments(TimeSeriesCommand.MRANGE);
+      params.addParams(args);
+
+      // Expected: TS.MRANGE - + SELECTED_LABELS a b FILTER l=v
+      assertThat(args,
+        hasArguments(TimeSeriesCommand.MRANGE, RawableFactory.from(MINUS),
+          RawableFactory.from(PLUS), SELECTED_LABELS, RawableFactory.from("a"),
+          RawableFactory.from("b"), FILTER, RawableFactory.from("l=v")));
+    }
   }
 
   @Nested
@@ -170,28 +195,6 @@ public class TSMRangeParamsTest {
           .filter("l=v");
       assertEquals(withExclude, withExcludeAgain);
       assertEquals(withExclude.hashCode(), withExcludeAgain.hashCode());
-    }
-  }
-
-  @Nested
-  class SelectedLabelsTests {
-
-    @Test
-    public void emptySelectedLabelsAreOmitted() {
-      TSMRangeParams params = TSMRangeParams.multiRangeParams().selectedLabels().filter("l=v");
-      CommandArguments args = new CommandArguments(TimeSeriesCommand.MRANGE);
-      params.addParams(args);
-
-      assertThat(args, not(containsArguments(SELECTED_LABELS)));
-    }
-
-    @Test
-    public void selectedLabelsAreSent() {
-      TSMRangeParams params = TSMRangeParams.multiRangeParams().selectedLabels("a").filter("l=v");
-      CommandArguments args = new CommandArguments(TimeSeriesCommand.MRANGE);
-      params.addParams(args);
-
-      assertThat(args, containsArguments(SELECTED_LABELS));
     }
   }
 }

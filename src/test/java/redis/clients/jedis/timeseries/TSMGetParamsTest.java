@@ -1,29 +1,39 @@
 package redis.clients.jedis.timeseries;
 
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.not;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.SELECTED_LABELS;
-import static redis.clients.jedis.util.CommandArgumentsMatchers.containsArguments;
+import static redis.clients.jedis.util.CommandArgumentsMatchers.hasArguments;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import redis.clients.jedis.CommandArguments;
+import redis.clients.jedis.args.RawableFactory;
 import redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesCommand;
 
 public class TSMGetParamsTest {
 
-  @Test
-  public void emptySelectedLabelsAreOmitted() {
-    CommandArguments args = new CommandArguments(TimeSeriesCommand.MGET);
-    TSMGetParams.multiGetParams().selectedLabels().addParams(args);
+  @Nested
+  class AddParamsTests {
 
-    assertThat(args, not(containsArguments(SELECTED_LABELS)));
-  }
+    @Test
+    public void emptySelectedLabelsAreOmitted() {
+      TSMGetParams params = TSMGetParams.multiGetParams().selectedLabels();
+      CommandArguments args = new CommandArguments(TimeSeriesCommand.MGET);
+      params.addParams(args);
 
-  @Test
-  public void selectedLabelsAreSent() {
-    CommandArguments args = new CommandArguments(TimeSeriesCommand.MGET);
-    TSMGetParams.multiGetParams().selectedLabels("a").addParams(args);
+      // Expected: TS.MGET (no SELECTED_LABELS)
+      assertThat(args, hasArguments(TimeSeriesCommand.MGET));
+    }
 
-    assertThat(args, containsArguments(SELECTED_LABELS));
+    @Test
+    public void selectedLabelsAreEmittedInOrder() {
+      TSMGetParams params = TSMGetParams.multiGetParams().selectedLabels("a", "b");
+      CommandArguments args = new CommandArguments(TimeSeriesCommand.MGET);
+      params.addParams(args);
+
+      // Expected: TS.MGET SELECTED_LABELS a b
+      assertThat(args, hasArguments(TimeSeriesCommand.MGET, SELECTED_LABELS,
+        RawableFactory.from("a"), RawableFactory.from("b")));
+    }
   }
 }

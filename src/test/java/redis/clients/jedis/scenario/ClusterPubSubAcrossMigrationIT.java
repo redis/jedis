@@ -6,8 +6,13 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static redis.clients.jedis.JedisClusterInfoCache.getNodeKey;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -26,6 +31,7 @@ import org.slf4j.LoggerFactory;
 
 import redis.clients.jedis.Connection;
 import redis.clients.jedis.HostAndPort;
+import redis.clients.jedis.JedisShardedPubSub;
 import redis.clients.jedis.MaintNotificationsTestSupport;
 import redis.clients.jedis.RedisClusterClient;
 import redis.clients.jedis.exceptions.JedisConnectionException;
@@ -53,6 +59,14 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
   /** From the FI reporting the effect done to every subscriber receiving a newer message. */
   private static final long DELIVERY_RESUMES_TIMEOUT_MS = 60_000;
   private static final long BASELINE_DELIVERY_TIMEOUT_MS = 10_000;
+  /** From the partial unsubscribe to the point its effect is measured from. */
+  private static final long PARTIAL_UNSUBSCRIBE_SETTLE_MS = 3_000;
+  /** How long the kept channel must keep delivering, and the dropped one stay silent. */
+  private static final long PARTIAL_UNSUBSCRIBE_WINDOW_MS = 10_000;
+  private static final long PUBLISH_INTERVAL_MS = 50;
+  private static final long RESUBSCRIBE_PAUSE_MS = 200;
+  private static final long UNSUBSCRIBE_GRACE_MS = 3_000;
+  private static final long STOP_TIMEOUT_MS = 10_000;
 
   /** Classic pub/sub is not tied to a slot: only the rows that change the endpoint set. */
   static Stream<Arguments> endpointChangingRows() {
@@ -158,6 +172,287 @@ public class ClusterPubSubAcrossMigrationIT extends ClusterMaintNotificationsSce
       }
     }
     observations.assertAllPassed();
+  }
+
+  /**
+   * S9.3. Two shard channels of one slot on one connection per shard. After the effect, and after
+   * both deliver again, one of the two is unsubscribed: the server has to confirm it with one
+   * subscription left, the other channel has to keep delivering on the same connection and the
+   * unsubscribed one has to go silent. Closing the connection is no way out here, so an unanswered
+   * {@code SUNSUBSCRIBE} is a failure of this test.
+   */
+  @ParameterizedTest(name = "{0} sch={1}")
+  @MethodSource("allRows")
+  @Timeout(900)
+  void shardedPartialUnsubscribe(ScenarioKey row, SchMode sch) {
+    Scenario scenario = deploy(row);
+    RedisClusterClient subject = openSubject(sch);
+    List<int[]> ranges = shardRanges(scenario, subject);
+    List<String> kept = keysAcrossRanges("keep", ranges);
+    List<String> dropped = keysAcrossRanges("drop", ranges);
+    List<ChannelPair> pairs = new ArrayList<>();
+    for (int i = 0; i < ranges.size(); i++) {
+      assertEquals(JedisClusterCRC16.getSlot(kept.get(i)),
+        JedisClusterCRC16.getSlot(dropped.get(i)), "both channels of a pair are in one slot");
+      pairs.add(new ChannelPair(subject, kept.get(i), dropped.get(i)));
+    }
+
+    AtomicBoolean publishing = new AtomicBoolean(true);
+    Thread publisher = new Thread(() -> {
+      long n = 0;
+      while (publishing.get()) {
+        for (ChannelPair pair : pairs) {
+          for (String channel : Arrays.asList(pair.kept, pair.dropped)) {
+            try {
+              verification.spublish(channel, Long.toString(n));
+            } catch (RuntimeException e) {
+              // the publisher's own disruption; delivery is judged on what arrives afterwards
+            }
+          }
+        }
+        n++;
+        sleepQuietly(PUBLISH_INTERVAL_MS);
+      }
+    }, "spubsub-pair-publisher");
+    publisher.setDaemon(true);
+
+    Observations observations = new Observations();
+    try {
+      for (ChannelPair pair : pairs) {
+        pair.thread.start();
+      }
+      publisher.start();
+      long started = System.nanoTime();
+      List<ChannelPair> silent = lagging(pairs, pair -> pair.deliveredOnBothAfter(started),
+        BASELINE_DELIVERY_TIMEOUT_MS);
+      assertTrue(silent.isEmpty(), "no delivery before the effect: " + silent);
+
+      faultInjector.triggerEffect(database, scenario);
+
+      long afterEffect = System.nanoTime();
+      List<ChannelPair> lagging = lagging(pairs, pair -> pair.deliveredOnBothAfter(afterEffect),
+        DELIVERY_RESUMES_TIMEOUT_MS);
+      observations.check("every pair receives on both channels again after the effect",
+        () -> assertTrue(lagging.isEmpty(), lagging.toString()));
+
+      for (ChannelPair pair : pairs) {
+        pair.unsubscribeDropped();
+      }
+      sleepQuietly(PARTIAL_UNSUBSCRIBE_SETTLE_MS);
+      for (ChannelPair pair : pairs) {
+        pair.markSettled();
+      }
+      sleepQuietly(PARTIAL_UNSUBSCRIBE_WINDOW_MS);
+      for (ChannelPair pair : pairs) {
+        String name = "slot " + pair.slot;
+        observations.check(name + " got its partial unsubscribe confirmed with one channel left",
+          () -> assertEquals(1, pair.remainingAfterUnsubscribe, pair.toString()));
+        observations.check(name + " keeps receiving on the channel it kept",
+          () -> assertTrue(pair.keptSinceSettled() > 0, pair.toString()));
+        observations.check(name + " receives nothing more on the channel it unsubscribed",
+          () -> assertEquals(0, pair.droppedSinceSettled(), pair.toString()));
+      }
+    } finally {
+      publishing.set(false);
+      for (ChannelPair pair : pairs) {
+        pair.stop();
+      }
+    }
+    for (ChannelPair pair : pairs) {
+      log.info("{} sch={}: {}", scenario, sch, pair);
+      if (pair.closedAtStop) {
+        log.warn("{}: slot {} got no reply to its final unsubscribe; its connection was closed",
+          scenario, pair.slot);
+      }
+      observations.check("slot " + pair.slot + " did not hang",
+        () -> assertTrue(pair.stuckIn == null, pair.toString()));
+    }
+    observations.assertAllPassed();
+  }
+
+  /** The pairs for which {@code done} does not hold within the timeout. */
+  private static List<ChannelPair> lagging(List<ChannelPair> pairs, Predicate<ChannelPair> done,
+      long timeoutMillis) {
+    long deadline = System.nanoTime() + timeoutMillis * 1_000_000L;
+    List<ChannelPair> lagging;
+    do {
+      lagging = pairs.stream().filter(done.negate()).collect(Collectors.toList());
+      if (lagging.isEmpty()) {
+        break;
+      }
+      sleepQuietly(PUBLISH_INTERVAL_MS);
+    } while (System.nanoTime() - deadline < 0);
+    return lagging;
+  }
+
+  /**
+   * One connection subscribed to two shard channels of one slot, re-opened whenever it ends. Once
+   * {@link #unsubscribeDropped()} was called a re-opened connection subscribes to the kept channel
+   * only.
+   */
+  private static final class ChannelPair {
+    final String kept;
+    final String dropped;
+    final int slot;
+    private final RedisClusterClient subject;
+    private final Thread thread;
+    private final AtomicLong keptCount = new AtomicLong();
+    private final AtomicLong droppedCount = new AtomicLong();
+    private final AtomicInteger subscriptions = new AtomicInteger();
+    private final List<String> notes = Collections.synchronizedList(new ArrayList<>());
+    private volatile boolean running = true;
+    private volatile JedisShardedPubSub listener;
+    private volatile Connection connection;
+    private volatile long keptAtNanos;
+    private volatile long droppedAtNanos;
+    private volatile boolean unsubscribeRequested;
+    /** Subscriptions left as the server reported them for the partial unsubscribe; -1 if never. */
+    private volatile int remainingAfterUnsubscribe = -1;
+    private volatile long keptAtSettle;
+    private volatile long droppedAtSettle;
+    private volatile boolean closedAtStop;
+    private volatile String stuckIn;
+
+    ChannelPair(RedisClusterClient subject, String kept, String dropped) {
+      this.subject = subject;
+      this.kept = kept;
+      this.dropped = dropped;
+      this.slot = JedisClusterCRC16.getSlot(kept);
+      this.thread = new Thread(this::loop, "spubsub-pair-" + slot);
+      this.thread.setDaemon(true);
+    }
+
+    private void loop() {
+      while (running) {
+        AtomicBoolean confirmed = new AtomicBoolean();
+        try (Connection opened = subject.getConnectionFromSlot(slot)) {
+          notes.add("on " + MaintNotificationsTestSupport.remotePeer(opened));
+          JedisShardedPubSub opening = new JedisShardedPubSub() {
+            @Override
+            public void onSSubscribe(String channel, int subscribedChannels) {
+              if (confirmed.compareAndSet(false, true)) {
+                subscriptions.incrementAndGet();
+              }
+            }
+
+            @Override
+            public void onSUnsubscribe(String channel, int subscribedChannels) {
+              if (running && dropped.equals(channel)) {
+                remainingAfterUnsubscribe = subscribedChannels;
+              }
+            }
+
+            @Override
+            public void onSMessage(String channel, String message) {
+              if (kept.equals(channel)) {
+                keptCount.incrementAndGet();
+                keptAtNanos = System.nanoTime();
+              } else {
+                droppedCount.incrementAndGet();
+                droppedAtNanos = System.nanoTime();
+              }
+            }
+          };
+          connection = opened;
+          listener = opening;
+          if (unsubscribeRequested) {
+            opening.proceed(opened, kept);
+          } else {
+            opening.proceed(opened, kept, dropped);
+          }
+          notes.add("returned");
+        } catch (RuntimeException e) {
+          if (!running) {
+            return;
+          }
+          notes.add(e.getClass().getSimpleName() + ": " + e.getMessage());
+          if (!confirmed.get()) {
+            try {
+              subject.refreshClusterTopology();
+            } catch (RuntimeException refreshFailed) {
+              // tried again on the next round
+            }
+          }
+        }
+        if (running) {
+          sleepQuietly(RESUBSCRIBE_PAUSE_MS);
+        }
+      }
+    }
+
+    boolean deliveredOnBothAfter(long sinceNanos) {
+      return keptCount.get() > 0 && droppedCount.get() > 0 && keptAtNanos - sinceNanos > 0
+          && droppedAtNanos - sinceNanos > 0;
+    }
+
+    void unsubscribeDropped() {
+      unsubscribeRequested = true;
+      notes.add("sunsubscribe " + dropped);
+      try {
+        listener.sunsubscribe(dropped);
+      } catch (RuntimeException e) {
+        notes.add("sunsubscribe failed: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+      }
+    }
+
+    void markSettled() {
+      keptAtSettle = keptCount.get();
+      droppedAtSettle = droppedCount.get();
+    }
+
+    long keptSinceSettled() {
+      return keptCount.get() - keptAtSettle;
+    }
+
+    long droppedSinceSettled() {
+      return droppedCount.get() - droppedAtSettle;
+    }
+
+    /** Unsubscribes from everything; closes the connection when that is not answered. */
+    void stop() {
+      running = false;
+      try {
+        JedisShardedPubSub current = listener;
+        if (current != null && current.isSubscribed()) {
+          current.sunsubscribe();
+        }
+      } catch (RuntimeException e) {
+        // the connection is already gone
+      }
+      join(UNSUBSCRIBE_GRACE_MS);
+      Connection current = connection;
+      if (thread.isAlive() && current != null) {
+        closedAtStop = true;
+        try {
+          current.disconnect();
+        } catch (RuntimeException e) {
+          // already closed
+        }
+        join(STOP_TIMEOUT_MS);
+      }
+      if (thread.isAlive()) {
+        stuckIn = Arrays.stream(thread.getStackTrace()).limit(8).map(StackTraceElement::toString)
+            .collect(Collectors.joining(" < "));
+      }
+    }
+
+    private void join(long millis) {
+      try {
+        thread.join(millis);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+    }
+
+    @Override
+    public String toString() {
+      return "slot " + slot + " [" + kept + ", " + dropped + "]: " + keptCount.get() + " kept / "
+          + droppedCount.get() + " dropped received, " + subscriptions.get()
+          + " subscription(s), partial unsubscribe left " + remainingAfterUnsubscribe
+          + ", since settle " + keptSinceSettled() + " kept / " + droppedSinceSettled()
+          + " dropped, notes " + notes + (closedAtStop ? ", closed at stop" : "")
+          + (stuckIn == null ? "" : ", STUCK in " + stuckIn);
+    }
   }
 
   /** What {@code client.ssubscribe} does, noting the node the subscription is opened on. */

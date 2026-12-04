@@ -6,6 +6,7 @@
 [![MIT licensed](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/redis/jedis/blob/master/LICENSE)
 [![codecov](https://codecov.io/gh/redis/jedis/branch/master/graph/badge.svg?token=pAstxAAjYo)](https://codecov.io/gh/redis/jedis)
 [![Discord](https://img.shields.io/discord/697882427875393627?style=flat-square)](https://discord.gg/redis)
+[![Protected by Tracebit Community Edition](.github/assets/tracebit-badge.svg)](https://community.tracebit.com/supplychainattacks)
 
 ## What is Jedis?
 
@@ -34,8 +35,9 @@ The most recent version of this library supports redis version
 [8.2](https://github.com/redis/redis/blob/8.2/00-RELEASENOTES),
 [8.4](https://github.com/redis/redis/blob/8.4/00-RELEASENOTES),
 [8.6](https://github.com/redis/redis/blob/8.6/00-RELEASENOTES),
-[8.8](https://github.com/redis/redis/blob/8.8/00-RELEASENOTES) and
-[8.10](https://github.com/redis/redis/blob/8.10/00-RELEASENOTES).
+[8.8](https://github.com/redis/redis/blob/8.8/00-RELEASENOTES),
+[8.10](https://github.com/redis/redis/blob/8.10/00-RELEASENOTES) and
+[8.12](https://github.com/redis/redis/blob/8.12/00-RELEASENOTES).
 
 The table below highlights version compatibility of the most-recent library versions with Redis and JDK versions. Compatibility means communication features, and Redis command capabilities.
 
@@ -58,7 +60,7 @@ To get started with Jedis, first add it as a dependency in your Java project. If
 <dependency>
     <groupId>redis.clients</groupId>
     <artifactId>jedis</artifactId>
-    <version>8.0.1</version>
+    <version>8.1.0</version>
 </dependency>
 ```
 

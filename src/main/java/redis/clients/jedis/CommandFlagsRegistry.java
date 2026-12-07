@@ -6,6 +6,7 @@ import java.util.EnumSet;
  * Registry interface for command flags. Provides a mapping from Redis commands to their flags. This
  * interface allows for different implementations of the flags registry.
  */
+@Deprecated
 public interface CommandFlagsRegistry {
 
   /**

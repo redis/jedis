@@ -667,6 +667,7 @@
 						<include>**/MetadataReader.java</include>
 						<include>**/MetadataResolver.java</include>
 						<include>**/BuiltInMetadata.java</include>
+						<include>**/MetadataRegistry*.java</include>
 						<include>**/MetadataReaderTest.java</include>
 						<include>**/MetadataResolverTest.java</include>						
 						<include>**/*CommandMetadata*.java</include>

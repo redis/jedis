@@ -57,6 +57,13 @@ public class CacheFactory {
     return cacheable;
   }
 
+  /**
+   * Creates the cache for the given configuration over the default command metadata.
+   * @param config the cache configuration
+   * @return the cache
+   * @deprecated Supply a {@link CacheFactory} to the client builder instead; the builder then
+   *             creates the cache with the command metadata of its client.
+   */
   @Deprecated
   public static Cache getCache(CacheConfig config) {
     return new CacheFactory().createCache(config, CommandMetadataResolverFactory.defaultResolver());

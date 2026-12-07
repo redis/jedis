@@ -2,6 +2,7 @@ package redis.clients.jedis.csc;
 
 import java.util.function.Supplier;
 
+import redis.clients.jedis.CommandMetadata;
 import redis.clients.jedis.util.JedisAsserts;
 
 public class CacheConfig {
@@ -88,6 +89,17 @@ public class CacheConfig {
             return this;
         }
 
+        /**
+         * Replaces the default policy with the given one, which then alone decides every command.
+         * Cannot be combined with {@link #intent(Cacheable)}.
+         * @param cacheable the policy to apply
+         * @return this builder
+         * @deprecated Provide the intent with {@link #intent(Cacheable)} instead, or introduce a
+         *             {@link CommandMetadata} override through the client builder's
+         *             {@code commandMetadataResolver(...)} method to change the eligibility of a
+         *             command. A policy given here alone decides, and can also allow commands
+         *             that are unsafe to cache.
+         */
         @Deprecated
         public Builder cacheable(Cacheable cacheable) {
             this.cacheable = cacheable;

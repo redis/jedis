@@ -33,11 +33,12 @@ The policy is configured through `CacheConfig.Builder`:
 - `cacheable(...)` (deprecated) replaces the policy with a user-provided `Cacheable`; it cannot
   be combined with `intent(...)`. The custom policy alone decides, preserving pre-8.2 behavior, and
   a command it allows against the default policy is logged once as a warning. A client-level
-  metadata resolver does not constrain it. It is deprecated in favor of
-  `intent(...)`, which can narrow the cached set but never widen it, and is planned
-  for removal in a future major release. Note that `CacheConfig.getCacheable()` returns the
-  effective policy, which is an internal implementation — do not rely on identity with the
-  instance you supplied or with `DefaultCacheable.INSTANCE`.
+  metadata resolver does not constrain it. It is deprecated and planned for removal in a future
+  major release: provide the intent with `intent(...)` instead, or change the eligibility of a
+  command with an
+  [override record](#customizing-the-eligibility-decision-with-override-records). Note that
+  `CacheConfig.getCacheable()` returns the effective policy, which is an internal implementation
+  — do not rely on identity with the instance you supplied or with `DefaultCacheable.INSTANCE`.
 
 `DefaultCacheable` is deprecated; its verdicts now match the default policy.
 
@@ -101,8 +102,10 @@ read-only, keyed, and deterministic — including `SINTERCARD`, `ZDIFF`, `ZINTER
 `FT.SUGGET`/`FT.SUGLEN`, the vector-set read commands (`VSIM`, `VCARD`, …), and the container
 subcommands `XINFO STREAM`, `XINFO GROUPS`, and `MEMORY USAGE`.
 
-If you relied on the old behavior, narrow the default set with
-`CacheConfig.builder().intent(...)`.
+If you relied on the old behavior, provide the intent with `CacheConfig.builder().intent(...)`
+to stop caching a newly cached command, or introduce an
+[override record](#customizing-the-eligibility-decision-with-override-records) to change the
+eligibility of a command.
 
 The following APIs are deprecated in favor of the metadata-derived policy:
 
@@ -111,8 +114,11 @@ The following APIs are deprecated in favor of the metadata-derived policy:
 | `DefaultCacheable` (class, `INSTANCE`, `isDefaultCacheableCommand`) | the built-in metadata-derived policy used automatically by `CacheConfig` |
 | `Cacheable.isCacheable(ProtocolCommand, List)` | `Cacheable.isCacheable(CommandObject)` (default method; sees subcommands) |
 | `CacheKey.getRedisCommand()` | `CacheKey.getCommandObject()` |
-| `AllowAndDenyListWithStringKeys` | `CacheConfig.builder().intent(...)` |
-| `CacheConfig.Builder.cacheable(...)` | `CacheConfig.builder().intent(Cacheable)` to narrow the default set, by command or per invocation (by keys) |
+| `AllowAndDenyListWithStringKeys` | an intent provided with `CacheConfig.builder().intent(Cacheable)`, by command or per invocation (by keys) |
+| `CacheConfig.Builder.cacheable(...)` | an intent provided with `CacheConfig.builder().intent(Cacheable)`, by command or per invocation (by keys); a `CommandMetadata` override record to change the eligibility of a command |
+| `CacheConfig.Builder.cacheClass(...)`, `CacheConfig.getCacheClass()` | a `CacheFactory` passed to `cacheFactory(...)` on the client builder |
+| `CacheFactory.getCache(CacheConfig)` (static) | a `CacheFactory` passed to `cacheFactory(...)` on the client builder |
+| `CacheConfig.getEvictionPolicy()` | `CacheConfig.getEvictionPolicySupplier()` |
 
 Existing `Cacheable` implementations keep working unchanged: the new `CommandObject` overload
 delegates to the old signature by default, receiving the container command (e.g. `XINFO`) as
@@ -258,6 +264,9 @@ to `super.createCache(...)`. A ready-made cache passed to `cache(...)` keeps its
 
 For metadata loaded from a file, the same preparation is applied as for the built-in metadata:
 the known server metadata fixes are layered on top, and the loaded records are sealed against
-modification. An explicitly set
-`commandFlags(...)` registry on a cluster builder still takes precedence over the
-resolver-derived default.
+modification.
+
+To change the command flags and request/response policies of a cluster client, prefer the
+resolver over a `commandFlags(...)` registry: `CommandFlagsRegistry` is deprecated. An explicitly
+set `commandFlags(...)` registry still takes precedence over the resolver-derived default; when
+a registry is needed, use a `MetadataRegistry`.

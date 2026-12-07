@@ -7,6 +7,9 @@ import redis.clients.jedis.annots.Internal;
 
 /**
  * Static implementation of CommandFlagsRegistry.
+ * @deprecated Flags and policies are read from command metadata. To give a cluster client its own,
+ *             pass a {@link CommandMetadataResolver} to the client builder's
+ *             {@code commandMetadataResolver(...)} method instead of creating a registry.
  */
 @Deprecated
 @Internal

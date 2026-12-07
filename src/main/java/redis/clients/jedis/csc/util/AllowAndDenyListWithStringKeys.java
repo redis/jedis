@@ -2,10 +2,20 @@ package redis.clients.jedis.csc.util;
 
 import java.util.List;
 import java.util.Set;
+import redis.clients.jedis.CommandMetadata;
 import redis.clients.jedis.commands.ProtocolCommand;
+import redis.clients.jedis.csc.CacheConfig;
 import redis.clients.jedis.csc.DefaultCacheable;
 import redis.clients.jedis.csc.Cacheable;
 
+/**
+ * A {@link Cacheable} that allows and denies by command and by String key, within the default
+ * cacheable set.
+ * @deprecated Provide the intent with {@link CacheConfig.Builder#intent(Cacheable)} instead: a
+ *             {@link Cacheable} that tells which commands and keys to cache. To change whether a
+ *             command is eligible at all, introduce a {@link CommandMetadata} override through the
+ *             client builder's {@code commandMetadataResolver(...)} method.
+ */
 @Deprecated
 public class AllowAndDenyListWithStringKeys implements Cacheable {
 

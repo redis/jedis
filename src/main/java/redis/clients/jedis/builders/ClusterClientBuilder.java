@@ -105,7 +105,11 @@ public abstract class ClusterClientBuilder<C>
   }
 
   /**
-   * Overrides the default command flags registry.
+   * Overrides the default command flags registry. Prefer
+   * {@link #commandMetadataResolver(CommandMetadataResolver)}: the builder derives the command
+   * flags and the request/response policies from that resolver's metadata, and
+   * {@link CommandFlagsRegistry} is deprecated. A registry set here takes precedence over the
+   * resolver; when one is needed, pass a {@link MetadataRegistry}.
    * @param commandFlags custom command flags registry
    * @return this builder
    */

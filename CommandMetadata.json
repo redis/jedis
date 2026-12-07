@@ -1,19 +1,19 @@
 {
-  "redisVersion": "8.11.241",
+  "redisVersion": "8.12.0",
   "redisMode": "standalone",
   "modules": [
-    "bf",
-    "timeseries",
-    "vectorset",
     "search",
+    "vectorset",
+    "timeseries",
+    "bf",
     "ReJSON"
   ],
-  "generatedAt": "2026-11-12 13:40:50 TRT",
+  "generatedAt": "2026-12-07 10:37:49 TRT",
   "source": "COMMAND INFO",
   "counts": {
-    "commands": 458,
+    "commands": 461,
     "subcommands": 232,
-    "total": 690
+    "total": 693
   },
   "commands": {
     "ACL": {
@@ -1942,6 +1942,61 @@
           "flags": [
             "rw",
             "insert"
+          ],
+          "beginSearch": {
+            "type": "index",
+            "spec": {
+              "index": 2
+            }
+          },
+          "findKeys": {
+            "type": "range",
+            "spec": {
+              "lastkey": 0,
+              "keystep": 1,
+              "limit": 0
+            }
+          }
+        }
+      ]
+    },
+    "BZMOVE": {
+      "name": "BZMOVE",
+      "flags": [
+        "blocking",
+        "denyoom",
+        "write"
+      ],
+      "tips": [],
+      "firstKey": 1,
+      "lastKey": 2,
+      "step": 1,
+      "keySpecs": [
+        {
+          "flags": [
+            "rw",
+            "access",
+            "delete"
+          ],
+          "beginSearch": {
+            "type": "index",
+            "spec": {
+              "index": 1
+            }
+          },
+          "findKeys": {
+            "type": "range",
+            "spec": {
+              "lastkey": 0,
+              "keystep": 1,
+              "limit": 0
+            }
+          }
+        },
+        {
+          "flags": [
+            "rw",
+            "update"
           ],
           "beginSearch": {
             "type": "index",
@@ -15502,6 +15557,114 @@
             "type": "index",
             "spec": {
               "index": 1
+            }
+          },
+          "findKeys": {
+            "type": "range",
+            "spec": {
+              "lastkey": 0,
+              "keystep": 1,
+              "limit": 0
+            }
+          }
+        }
+      ]
+    },
+    "ZMOVE": {
+      "name": "ZMOVE",
+      "flags": [
+        "denyoom",
+        "write"
+      ],
+      "tips": [],
+      "firstKey": 1,
+      "lastKey": 2,
+      "step": 1,
+      "keySpecs": [
+        {
+          "flags": [
+            "rw",
+            "access",
+            "delete"
+          ],
+          "beginSearch": {
+            "type": "index",
+            "spec": {
+              "index": 1
+            }
+          },
+          "findKeys": {
+            "type": "range",
+            "spec": {
+              "lastkey": 0,
+              "keystep": 1,
+              "limit": 0
+            }
+          }
+        },
+        {
+          "flags": [
+            "rw",
+            "update"
+          ],
+          "beginSearch": {
+            "type": "index",
+            "spec": {
+              "index": 2
+            }
+          },
+          "findKeys": {
+            "type": "range",
+            "spec": {
+              "lastkey": 0,
+              "keystep": 1,
+              "limit": 0
+            }
+          }
+        }
+      ]
+    },
+    "ZMOVEMEMBER": {
+      "name": "ZMOVEMEMBER",
+      "flags": [
+        "denyoom",
+        "write"
+      ],
+      "tips": [],
+      "firstKey": 1,
+      "lastKey": 2,
+      "step": 1,
+      "keySpecs": [
+        {
+          "flags": [
+            "rw",
+            "access",
+            "delete"
+          ],
+          "beginSearch": {
+            "type": "index",
+            "spec": {
+              "index": 1
+            }
+          },
+          "findKeys": {
+            "type": "range",
+            "spec": {
+              "lastkey": 0,
+              "keystep": 1,
+              "limit": 0
+            }
+          }
+        },
+        {
+          "flags": [
+            "rw",
+            "update"
+          ],
+          "beginSearch": {
+            "type": "index",
+            "spec": {
+              "index": 2
             }
           },
           "findKeys": {

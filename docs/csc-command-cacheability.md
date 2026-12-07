@@ -130,8 +130,8 @@ individually.
 Command flags and cluster request/response policies are populated from the same metadata as
 cacheability, so regenerate it when targeting a new Redis release.
 
-`CommandMetadataUtil` (test sources) needs a live server and fails without one. It works in three
-steps:
+`CommandMetadataUtil` (test sources, package `redis.clients.jedis.codegen`) needs a live server and
+fails without one. It works in three steps:
 
 1. It fetches `COMMAND INFO` from the server.
 2. It writes the metadata to `CommandMetadata.json`.
@@ -148,7 +148,7 @@ Run from the repository root against a server with all modules loaded:
 
 ```sh
 mvn -q test-compile exec:java -Dexec.classpathScope=test \
-    -Dexec.mainClass=redis.clients.jedis.CommandMetadataUtil \
+    -Dexec.mainClass=redis.clients.jedis.codegen.CommandMetadataUtil \
     -Dexec.args="-remote:localhost:6379"
 ```
 

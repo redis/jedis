@@ -1,4 +1,4 @@
-package redis.clients.jedis;
+package redis.clients.jedis.codegen;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +18,13 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
+import redis.clients.jedis.CommandMetadata;
+import redis.clients.jedis.CommandMetadataHelper;
+import redis.clients.jedis.DefaultJedisClientConfig;
+import redis.clients.jedis.HostAndPort;
+import redis.clients.jedis.Jedis;
+import redis.clients.jedis.JedisClientConfig;
+import redis.clients.jedis.Module;
 import redis.clients.jedis.Protocol.Command;
 import redis.clients.jedis.args.Rawable;
 import redis.clients.jedis.commands.ProtocolCommand;
@@ -50,7 +57,7 @@ import redis.clients.jedis.util.SafeEncoder;
  *
  * <pre>
  * mvn -q test-compile exec:java -Dexec.classpathScope=test \
- *     -Dexec.mainClass=redis.clients.jedis.CommandMetadataUtil \
+ *     -Dexec.mainClass=redis.clients.jedis.codegen.CommandMetadataUtil \
  *     -Dexec.args="-remote:localhost:6379 -user:default -auth:secret"
  * </pre>
  *
@@ -315,7 +322,8 @@ public class CommandMetadataUtil {
   /** The metadata file this tool just wrote, read back with the reader the resolver uses. */
   private static TreeMap<String, CommandMeta> readFromCommandMetadataJson() {
     TreeMap<String, CommandMeta> out = new TreeMap<>();
-    for (CommandMetadata metadata : MetadataReader.read(COMMAND_INFO_JSON).values()) {
+    for (CommandMetadata metadata : CommandMetadataHelper.readMetadataFile(COMMAND_INFO_JSON)
+        .values()) {
       out.put(text(metadata.getName()), fromMetadata(metadata));
     }
     return out;
@@ -769,7 +777,7 @@ public class CommandMetadataUtil {
     }
     // a metadata fix is obsolete once the server reports the fixed tips natively; the fixes
     // themselves live in MetadataResolver, so this is a pure metadata comparison
-    for (Map.Entry<Rawable, String[]> fix : MetadataResolver.knownServerMetadataFixes()
+    for (Map.Entry<Rawable, String[]> fix : CommandMetadataHelper.knownServerMetadataFixes()
         .entrySet()) {
       String name = text(fix.getKey());
       CommandMeta m = metas.get(name);

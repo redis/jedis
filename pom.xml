@@ -666,16 +666,11 @@
 						<include>**/CommandObjectTest.java</include>
 						<include>**/CacheabilityResolver.java</include>
 						<include>**/CustomCacheablePolicy.java</include>
-						<include>**/MetadataReader.java</include>
-						<include>**/MetadataResolver.java</include>
-						<include>**/BuiltInMetadata.java</include>
-						<include>**/MetadataRegistry*.java</include>
 						<include>**/CacheabilityResolverTest.java</include>
 						<include>**/CustomCacheablePolicyTest.java</include>
 						<include>**/DefaultCacheableTest.java</include>
-						<include>**/MetadataReaderTest.java</include>
-						<include>**/MetadataResolverTest.java</include>						
-						<include>**/*CommandMetadata*.java</include>
+						<include>**/CacheabilityResolverIntegrationTest.java</include>
+						<include>**/*Metadata*.java</include>
 						<include>**/ProtocolCommands.java</include>
 						<include>**/CacheFactory*.java</include>
 						<include>**/Rebind*.java</include>

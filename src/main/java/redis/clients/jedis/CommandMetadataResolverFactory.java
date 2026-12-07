@@ -119,10 +119,5 @@ public final class CommandMetadataResolverFactory {
     public CommandMetadata resolve(CommandArguments args) {
       return index.resolve(args);
     }
-
-    @Override
-    public Collection<CommandMetadata> allCommandMetadata() {
-      return index.records();
-    }
   }
 }

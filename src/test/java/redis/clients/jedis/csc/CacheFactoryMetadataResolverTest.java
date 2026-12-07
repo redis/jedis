@@ -1,6 +1,7 @@
 package redis.clients.jedis.csc;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,6 +22,7 @@ import redis.clients.jedis.CommandMetadataResolver;
 import redis.clients.jedis.CommandMetadataResolverFactory;
 import redis.clients.jedis.CommandObject;
 import redis.clients.jedis.Protocol.Command;
+import redis.clients.jedis.Protocol.Keyword;
 import redis.clients.jedis.commands.ProtocolCommand;
 import redis.clients.jedis.exceptions.JedisCacheException;
 import redis.clients.jedis.util.SafeEncoder;
@@ -50,6 +52,19 @@ public class CacheFactoryMetadataResolverTest {
         new CommandObject<>(new CommandArguments(command).key("k"), BuilderFactory.STRING));
   }
 
+  private static CacheKey<String> cacheKey(ProtocolCommand command, Keyword subcommand) {
+    return new CacheKey<>(new CommandObject<>(
+        new CommandArguments(command).add(subcommand).key("k"), BuilderFactory.STRING));
+  }
+
+  private static CommandArguments args(ProtocolCommand command) {
+    return new CommandArguments(command).key("k");
+  }
+
+  private static CommandArguments args(ProtocolCommand command, Keyword subcommand) {
+    return new CommandArguments(command).add(subcommand).key("k");
+  }
+
   @Test
   public void resolverDrivesCacheabilityVerdicts() throws IOException {
     Cache cache = new CacheFactory().createCache(CacheConfig.builder().build(), customResolver());
@@ -71,8 +86,8 @@ public class CacheFactoryMetadataResolverTest {
   }
 
   @Test
-  public void excludedCommandsStillNarrowTheResolverVerdicts() throws IOException {
-    CacheConfig config = CacheConfig.builder().excludeCommands(Collections.singleton(Command.MGET))
+  public void intentStillNarrowsTheResolverVerdicts() throws IOException {
+    CacheConfig config = CacheConfig.builder().intent((command, keys) -> command != Command.MGET)
         .build();
     Cache cache = new CacheFactory().createCache(config, customResolver());
 
@@ -103,6 +118,90 @@ public class CacheFactoryMetadataResolverTest {
 
     assertFalse(cache.isCacheable(cacheKey(Command.GET))); // corrected by the override record
     assertTrue(cache.isCacheable(cacheKey(Command.HGET))); // untouched default metadata
+  }
+
+  /**
+   * Sample: a plain command configured through a user resolver in front of the built-in metadata.
+   * The user resolver holds one record, derived from the built-in one; every other command is
+   * answered by the built-in metadata.
+   */
+  @Test
+  public void plainCommandConfiguredInFrontOfTheBuiltInMetadata() {
+    CommandMetadataResolver builtIn = CommandMetadataResolverFactory.defaultResolver();
+    CommandMetadata get = builtIn.resolve(args(Command.GET)).toBuilder().tips("dont_cache").build();
+    CommandMetadataResolver resolver = CommandMetadataResolverFactory.of(get).withFallback(builtIn);
+
+    assertSame(get, resolver.resolve(args(Command.GET)));
+    assertSame(builtIn.resolve(args(Command.MGET)), resolver.resolve(args(Command.MGET)));
+
+    Cache cache = new CacheFactory().createCache(CacheConfig.builder().build(), resolver);
+    assertFalse(cache.isCacheable(cacheKey(Command.GET))); // as configured
+    assertTrue(cache.isCacheable(cacheKey(Command.MGET))); // built-in
+  }
+
+  /**
+   * Sample: a container command itself configured, its subcommands left as they are. The record is
+   * derived from the built-in one, which carries the built-in subcommand records along, so the
+   * subcommands resolve to the very records the built-in metadata holds.
+   */
+  @Test
+  public void containerCommandConfiguredWithoutTouchingItsSubcommands() {
+    CommandMetadataResolver builtIn = CommandMetadataResolverFactory.defaultResolver();
+    CommandMetadata xinfo = builtIn.resolve(new CommandArguments(Command.XINFO)).toBuilder()
+        .flags("stale").build();
+    CommandMetadataResolver resolver = CommandMetadataResolverFactory.of(xinfo)
+        .withFallback(builtIn);
+
+    // the container answers for itself and for an argument that names none of its subcommands
+    assertSame(xinfo, resolver.resolve(new CommandArguments(Command.XINFO)));
+    assertSame(xinfo, resolver.resolve(args(Command.XINFO, Keyword.KEYS)));
+    assertTrue(resolver.resolve(new CommandArguments(Command.XINFO)).hasFlag("stale"));
+    // the subcommands are the built-in records
+    assertSame(builtIn.resolve(args(Command.XINFO, Keyword.STREAM)),
+      resolver.resolve(args(Command.XINFO, Keyword.STREAM)));
+    assertSame(builtIn.resolve(args(Command.XINFO, Keyword.GROUPS)),
+      resolver.resolve(args(Command.XINFO, Keyword.GROUPS)));
+
+    Cache cache = new CacheFactory().createCache(CacheConfig.builder().build(), resolver);
+    assertTrue(cache.isCacheable(cacheKey(Command.XINFO, Keyword.STREAM)));
+    assertTrue(cache.isCacheable(cacheKey(Command.XINFO, Keyword.GROUPS)));
+    assertFalse(cache.isCacheable(cacheKey(Command.XINFO, Keyword.CONSUMERS)));
+
+    // not this way: a record that holds no subcommands answers for the whole command, so the
+    // built-in subcommands are no longer reached
+    CommandMetadata bare = CommandMetadata.builder("XINFO").flags("stale").build();
+    CommandMetadataResolver hiding = CommandMetadataResolverFactory.of(bare).withFallback(builtIn);
+    assertSame(bare, hiding.resolve(args(Command.XINFO, Keyword.STREAM)));
+  }
+
+  /**
+   * Sample: one subcommand configured. A subcommand is supplied through the record of its
+   * container, so the container record is derived from the built-in one and the corrected
+   * subcommand record replaces the built-in one in it; the container itself and the other
+   * subcommands stay as the built-in metadata has them.
+   */
+  @Test
+  public void subcommandConfiguredInFrontOfTheBuiltInMetadata() {
+    CommandMetadataResolver builtIn = CommandMetadataResolverFactory.defaultResolver();
+    CommandMetadata builtInXinfo = builtIn.resolve(new CommandArguments(Command.XINFO));
+    CommandMetadata stream = builtInXinfo.getSubcommand(Keyword.STREAM).toBuilder()
+        .tips("dont_cache").build();
+    CommandMetadata xinfo = builtInXinfo.toBuilder().subcommand(stream).build();
+    CommandMetadataResolver resolver = CommandMetadataResolverFactory.of(xinfo)
+        .withFallback(builtIn);
+
+    assertSame(stream, resolver.resolve(args(Command.XINFO, Keyword.STREAM)));
+    // the other subcommands are the built-in records
+    assertSame(builtInXinfo.getSubcommand(Keyword.GROUPS),
+      resolver.resolve(args(Command.XINFO, Keyword.GROUPS)));
+    // another container is answered by the built-in metadata
+    assertSame(builtIn.resolve(args(Command.MEMORY, Keyword.USAGE)),
+      resolver.resolve(args(Command.MEMORY, Keyword.USAGE)));
+
+    Cache cache = new CacheFactory().createCache(CacheConfig.builder().build(), resolver);
+    assertFalse(cache.isCacheable(cacheKey(Command.XINFO, Keyword.STREAM))); // as configured
+    assertTrue(cache.isCacheable(cacheKey(Command.XINFO, Keyword.GROUPS))); // built-in
+    assertTrue(cache.isCacheable(cacheKey(Command.MEMORY, Keyword.USAGE))); // built-in
   }
 
   @Test
@@ -178,9 +277,9 @@ public class CacheFactoryMetadataResolverTest {
   }
 
   @Test
-  public void narrowingCacheableNarrowsEligibleInvocations() {
+  public void intentNarrowsEligibleInvocations() {
     CacheConfig config = CacheConfig.builder()
-        .excludeCommands((command, keys) -> !keys.contains("session:1")).build();
+        .intent((command, keys) -> !keys.contains("session:1")).build();
     Cache cache = new CacheFactory().createCache(config,
       CommandMetadataResolverFactory.defaultResolver());
 
@@ -189,9 +288,9 @@ public class CacheFactoryMetadataResolverTest {
   }
 
   @Test
-  public void narrowingCacheableCannotWidenAndIsNotAskedAboutIneligibleCommands() {
+  public void intentCannotWidenAndIsNotAskedAboutIneligibleCommands() {
     AtomicReference<ProtocolCommand> asked = new AtomicReference<>();
-    CacheConfig config = CacheConfig.builder().excludeCommands((command, keys) -> {
+    CacheConfig config = CacheConfig.builder().intent((command, keys) -> {
       asked.set(command);
       return true;
     }).build();
@@ -203,22 +302,20 @@ public class CacheFactoryMetadataResolverTest {
   }
 
   @Test
-  public void narrowingCacheableIsKeptForAClientLevelResolverAndCombinesWithExcludedCommands()
-      throws IOException {
-    CacheConfig config = CacheConfig.builder().excludeCommands(Collections.singleton(Command.HGET))
-        .excludeCommands((command, keys) -> !keys.contains("session:1")).build();
+  public void intentIsKeptForAClientLevelResolver() throws IOException {
+    CacheConfig config = CacheConfig.builder()
+        .intent((command, keys) -> !keys.contains("session:1")).build();
     Cache cache = new CacheFactory().createCache(config,
       customResolver().withFallback(CommandMetadataResolverFactory.defaultResolver()));
 
     assertTrue(cache.isCacheable(cacheKey(Command.MGET, "user:1")));
     assertFalse(cache.isCacheable(cacheKey(Command.MGET, "session:1")));
-    assertFalse(cache.isCacheable(cacheKey(Command.HGET, "user:1")));
   }
 
   @Test
-  public void narrowingCacheableCannotBeCombinedWithACustomCacheable() {
+  public void intentCannotBeCombinedWithACustomCacheable() {
     assertThrows(IllegalArgumentException.class, () -> CacheConfig.builder()
-        .cacheable((command, keys) -> true).excludeCommands((command, keys) -> true).build());
+        .cacheable((command, keys) -> true).intent((command, keys) -> true).build());
   }
 
   private static ProtocolCommand userCommand(String name) {
@@ -247,16 +344,12 @@ public class CacheFactoryMetadataResolverTest {
     assertTrue(viaFallback.isCacheable(cacheKey(userCommand("MYMODULE.READ"))));
   }
 
-  /** A user-defined command object is judged by its name, exclusions included. */
+  /** A user-defined command object is judged by its name. */
   @Test
   public void userDefinedCommandObjectIsJudgedByItsName() {
     CommandMetadataResolver defaults = CommandMetadataResolverFactory.defaultResolver();
     Cache cache = new CacheFactory().createCache(CacheConfig.builder().build(), defaults);
     assertTrue(cache.isCacheable(cacheKey(userCommand("GET"))));
     assertFalse(cache.isCacheable(cacheKey(userCommand("SET"))));
-
-    Cache excluding = new CacheFactory().createCache(
-      CacheConfig.builder().excludeCommands(Collections.singleton(Command.GET)).build(), defaults);
-    assertFalse(excluding.isCacheable(cacheKey(userCommand("GET"))));
   }
 }

@@ -7,11 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
@@ -123,16 +121,14 @@ public class CacheabilityResolverTest {
   }
 
   @Test
-  public void overridesWinOverFixesAndMetadata() {
-    Set<ProtocolCommand> overrides = new HashSet<>();
-    overrides.add(Command.TOUCH); // already denied by the metadata fix; stays denied
-    overrides.add(Command.GET); // excluded despite a cacheable metadata verdict
-    Cacheable cacheable = new CacheabilityResolver(CommandMetadataResolverFactory.defaultResolver(),
-        overrides);
+  public void intentNarrowsTheMetadataVerdict() {
+    // TOUCH is already denied by the metadata fix; GET is denied despite a cacheable verdict
+    Cacheable cacheable = new CacheabilityResolver(CommandMetadataResolverFactory.defaultResolver())
+        .withIntent((command, keys) -> command != Command.TOUCH && command != Command.GET);
 
     assertFalse(cacheable.isCacheable(Command.TOUCH, Collections.emptyList()));
     assertFalse(cacheable.isCacheable(Command.GET, Collections.emptyList()));
-    // commands not overridden keep their metadata verdict
+    // commands the intent allows keep their metadata verdict
     assertTrue(cacheable.isCacheable(Command.MGET, Collections.emptyList()));
   }
 
@@ -234,27 +230,19 @@ public class CacheabilityResolverTest {
       isCacheable(resolver, cacheKey(new CommandArguments(Command.XINFO).add("NOSUCH").key("k"))));
   }
 
-  /**
-   * Excluding a container command excludes its subcommands as well, and nothing else. A
-   * {@code PARENT|CHILD} name is no command, so it excludes nothing.
-   */
+  /** An intent that denies a container command denies its subcommands as well, and nothing else. */
   @Test
-  public void excludingAContainerExcludesItsSubcommands() {
-    CacheabilityResolver containerExcluded = new CacheabilityResolver(
-        CommandMetadataResolverFactory.defaultResolver(), Collections.singleton(Command.XINFO));
-    assertFalse(isCacheable(containerExcluded,
+  public void intentOnAContainerCoversItsSubcommands() {
+    CacheabilityResolver containerDenied = new CacheabilityResolver(
+        CommandMetadataResolverFactory.defaultResolver())
+            .withIntent((command, keys) -> command != Command.XINFO);
+    assertFalse(isCacheable(containerDenied,
       cacheKey(new CommandArguments(Command.XINFO).add(Keyword.STREAM).key("k"))));
-    assertFalse(isCacheable(containerExcluded,
+    assertFalse(isCacheable(containerDenied,
       cacheKey(new CommandArguments(Command.XINFO).add(Keyword.GROUPS).key("k"))));
     // another container keeps the verdicts of its subcommands
-    assertTrue(isCacheable(containerExcluded,
+    assertTrue(isCacheable(containerDenied,
       cacheKey(new CommandArguments(Command.MEMORY).add(Keyword.USAGE).key("k"))));
-
-    ProtocolCommand pipeNamed = () -> SafeEncoder.encode("XINFO|STREAM");
-    CacheabilityResolver pipeNameExcluded = new CacheabilityResolver(
-        CommandMetadataResolverFactory.defaultResolver(), Collections.singleton(pipeNamed));
-    assertTrue(isCacheable(pipeNameExcluded,
-      cacheKey(new CommandArguments(Command.XINFO).add(Keyword.STREAM).key("k"))));
   }
 
   /** Commands that are no container commands keep the fast per-command verdict. */
@@ -267,46 +255,22 @@ public class CacheabilityResolverTest {
       isCacheable(resolver, cacheKey(new CommandArguments(Command.SET).key("k").add("v"))));
   }
 
-  /** The metadata finds an excluded command by its name, so custom ProtocolCommands work. */
-  @Test
-  public void exclusionsWorkForCustomProtocolCommandInstances() {
-    ProtocolCommand rawGet = () -> SafeEncoder.encode("GET");
-    Cacheable cacheable = new CacheabilityResolver(CommandMetadataResolverFactory.defaultResolver(),
-        Collections.singleton(rawGet));
-    assertFalse(cacheable.isCacheable(Command.GET, Collections.emptyList()));
-    // other commands keep their metadata verdict
-    assertTrue(cacheable.isCacheable(Command.MGET, Collections.emptyList()));
-  }
-
   /**
-   * Guards the container subcommands the bundled metadata makes cacheable: each is judged by its
-   * own metadata because its command builder sends the subcommand right after the command.
-   * <p>
-   * When regenerated metadata makes another subcommand eligible, this test fails: check that
-   * caching it is intended, then add its command builder to the map below.
+   * The container subcommands known to be cacheable are cached through their command builders: each
+   * is judged by its own metadata because its builder sends the subcommand right after the command.
+   * Other subcommands are not looked at.
    */
   @Test
-  public void everyCacheableSubcommandIsCachedThroughItsCommandBuilder() {
+  public void cacheableSubcommandsAreCachedThroughTheirCommandBuilders() {
     CommandObjects objects = new CommandObjects(RedisProtocol.RESP3);
     Map<String, CommandObject<?>> builders = new TreeMap<>();
     builders.put("MEMORY USAGE", objects.memoryUsage("k"));
     builders.put("XINFO GROUPS", objects.xinfoGroups("k"));
     builders.put("XINFO STREAM", objects.xinfoStream("k"));
 
-    CommandMetadataResolver metadataResolver = CommandMetadataResolverFactory.defaultResolver();
-    Set<String> cacheableSubcommands = new TreeSet<>();
-    for (CommandMetadata metadata : metadataResolver.allCommandMetadata()) {
-      for (CommandMetadata subcommand : metadata.getSubcommands()) {
-        if (CacheabilityResolver.isClientSideCacheable(subcommand)) {
-          cacheableSubcommands.add(metadata.getName() + " " + subcommand.getName());
-        }
-      }
-    }
-    assertEquals(builders.keySet(), cacheableSubcommands,
-      "the cacheable subcommands in the metadata changed; list the builder of each new one here");
-
     // each listed builder really sends its subcommand after the command, so it is cached as listed
-    CacheabilityResolver resolver = new CacheabilityResolver(metadataResolver);
+    CacheabilityResolver resolver = new CacheabilityResolver(
+        CommandMetadataResolverFactory.defaultResolver());
     for (Map.Entry<String, CommandObject<?>> entry : builders.entrySet()) {
       CommandArguments arguments = entry.getValue().getArguments();
       assertEquals(entry.getKey(), SafeEncoder.encode(arguments.getCommand().getRaw()) + " "
@@ -316,25 +280,58 @@ public class CacheabilityResolverTest {
   }
 
   /**
-   * An exclusion given as a custom ProtocolCommand matches by name whatever its case, so it also
-   * excludes the command issued through the Jedis enum.
+   * A record the resolver has not handed out before is judged when it is resolved: here every call
+   * resolves a new record, more of them than verdicts are kept.
    */
   @Test
-  public void exclusionsMatchCustomProtocolCommandNamesIgnoringCase() {
-    ProtocolCommand lowerCaseGet = () -> SafeEncoder.encode("get");
-    ProtocolCommand mixedCaseXinfo = () -> SafeEncoder.encode("Xinfo");
-    CacheabilityResolver resolver = new CacheabilityResolver(
-        CommandMetadataResolverFactory.defaultResolver(),
-        new java.util.HashSet<>(java.util.Arrays.asList(lowerCaseGet, mixedCaseXinfo)));
+  public void recordsFirstResolvedLaterAreJudged() {
+    CommandMetadataResolver defaults = CommandMetadataResolverFactory.defaultResolver();
+    CommandMetadataResolver freshRecords = new CommandMetadataResolver() {
+      @Override
+      public CommandMetadata resolve(CommandArguments args) {
+        CommandMetadata metadata = defaults.resolve(args);
+        return metadata == null ? null : metadata.toBuilder().build();
+      }
+    };
+    CacheabilityResolver resolver = new CacheabilityResolver(freshRecords);
 
-    assertFalse(resolver.isCacheable(Command.GET, Collections.emptyList()));
-    assertFalse(isCacheable(resolver, cacheKey(new CommandArguments(Command.GET).key("k"))));
-    assertFalse(isCacheable(resolver,
-      cacheKey(new CommandArguments(Command.XINFO).add(Keyword.STREAM).key("k"))));
-    // commands not excluded keep their metadata verdict
-    assertTrue(resolver.isCacheable(Command.MGET, Collections.emptyList()));
-    assertTrue(isCacheable(resolver,
-      cacheKey(new CommandArguments(Command.MEMORY).add(Keyword.USAGE).key("k"))));
+    CommandArguments get = new CommandArguments(Command.GET).key("k");
+    CommandArguments mget = new CommandArguments(Command.MGET).key("k");
+    CommandArguments set = new CommandArguments(Command.SET).key("k").add("v");
+    CommandArguments xinfoStream = new CommandArguments(Command.XINFO).add(Keyword.STREAM).key("k");
+    CommandArguments memoryUsage = new CommandArguments(Command.MEMORY).add(Keyword.USAGE).key("k");
+    for (int i = 0; i <= CacheabilityResolver.MAX_KEPT_VERDICTS / 4; i++) {
+      assertTrue(resolver.isEligible(get));
+      assertTrue(resolver.isEligible(xinfoStream));
+      assertFalse(resolver.isEligible(set));
+      assertTrue(resolver.isEligible(mget));
+      assertTrue(resolver.isEligible(memoryUsage));
+    }
+  }
+
+  /** The verdict belongs to the record, so a command is judged anew once its record is replaced. */
+  @Test
+  public void verdictFollowsTheRecordTheResolverAnswersWith() {
+    CommandMetadata cacheableGet = CommandMetadata.builder("GET").flags("readonly")
+        .keyPositions(1, 1, 1).build();
+    AtomicReference<CommandMetadataResolver> current = new AtomicReference<>(
+        CommandMetadataResolverFactory.of());
+    CommandMetadataResolver changing = new CommandMetadataResolver() {
+      @Override
+      public CommandMetadata resolve(CommandArguments args) {
+        return current.get().resolve(args);
+      }
+    };
+    CacheabilityResolver resolver = new CacheabilityResolver(changing);
+    CommandArguments get = new CommandArguments(Command.GET).key("k");
+
+    // unknown when the policy is created
+    assertFalse(resolver.isEligible(get));
+    current.set(CommandMetadataResolverFactory.of(cacheableGet));
+    assertTrue(resolver.isEligible(get));
+    current.set(
+      CommandMetadataResolverFactory.of(cacheableGet.toBuilder().tips("dont_cache").build()));
+    assertFalse(resolver.isEligible(get));
   }
 
   /** SORT_RO replies depend on BY/GET pattern keys that invalidation cannot track. */
@@ -347,9 +344,9 @@ public class CacheabilityResolverTest {
   @Test
   public void nullMetadataResolverRejected() {
     assertThrows(NullPointerException.class, () -> new CacheabilityResolver(null));
-    // null overrides means "no overrides" and behaves like the default policy
-    Cacheable cacheable = new CacheabilityResolver(CommandMetadataResolverFactory.defaultResolver(),
-        null);
+    // no intent behaves like the default policy
+    Cacheable cacheable = new CacheabilityResolver(CommandMetadataResolverFactory.defaultResolver())
+        .withIntent(null);
     assertTrue(cacheable.isCacheable(Command.GET, Collections.emptyList()));
   }
 }

@@ -16,26 +16,25 @@ example `USAGE` under `MEMORY`.
 The policy is configured through `CacheConfig.Builder`:
 
 - By default, the metadata-derived policy decides every command.
-- `excludeCommands(...)` removes commands from the eligible set. Exclusions can only narrow: a
-  command that is not cacheable by the default policy cannot be made cacheable. Excluding a
-  container command excludes its subcommands as well (excluding `XINFO` also excludes
-  `XINFO STREAM` and `XINFO GROUPS`); to exclude a single subcommand, use
-  `excludeCommands(Cacheable)`.
-- `excludeCommands(Cacheable)` narrows per invocation: the given `Cacheable` is asked only about
-  commands the default policy allows, and an invocation it reports as not cacheable is excluded,
-  for example `excludeCommands((command, keys) -> !keys.contains("session:1"))`. It cannot make
-  a denied command cacheable, and it combines with `excludeCommands(Set)` and with a per-client
-  metadata resolver.
+- `intent(Cacheable)` narrows the eligible set with the intent of the caller: the given
+  `Cacheable` is asked only about commands the default policy allows, and an invocation it
+  reports as not cacheable is not cached. It can exclude a command, for example
+  `intent((command, keys) -> command != Protocol.Command.ZUNION)`, or single invocations by key,
+  for example `intent((command, keys) -> !keys.contains("session:1"))`. The intent can only
+  narrow: a command that is not cacheable by the default policy cannot be made cacheable.
+  Excluding a container command this way excludes its subcommands as well (excluding `XINFO`
+  also excludes `XINFO STREAM` and `XINFO GROUPS`); to exclude a single subcommand, override
+  `Cacheable.isCacheable(CommandObject)`. It combines with a per-client metadata resolver.
 - Commands with no metadata have no verdict: they are not cacheable and are logged once per
   command name. Metadata for more commands is supplied at the metadata level, not as a caching
   decision — see [Per-client command metadata](#per-client-command-metadata) and
   `CommandMetadataResolver.withFallback(...)`. The eligibility rules always run on the resolved
   metadata.
 - `cacheable(...)` (deprecated) replaces the policy with a user-provided `Cacheable`; it cannot
-  be combined with exclusions. The custom policy alone decides, preserving pre-8.2 behavior, and
+  be combined with `intent(...)`. The custom policy alone decides, preserving pre-8.2 behavior, and
   a command it allows against the default policy is logged once as a warning. A client-level
   metadata resolver does not constrain it. It is deprecated in favor of
-  `excludeCommands(...)`, which can narrow the cached set but never widen it, and is planned
+  `intent(...)`, which can narrow the cached set but never widen it, and is planned
   for removal in a future major release. Note that `CacheConfig.getCacheable()` returns the
   effective policy, which is an internal implementation — do not rely on identity with the
   instance you supplied or with `DefaultCacheable.INSTANCE`.
@@ -103,7 +102,7 @@ read-only, keyed, and deterministic — including `SINTERCARD`, `ZDIFF`, `ZINTER
 subcommands `XINFO STREAM`, `XINFO GROUPS`, and `MEMORY USAGE`.
 
 If you relied on the old behavior, narrow the default set with
-`CacheConfig.builder().excludeCommands(...)`.
+`CacheConfig.builder().intent(...)`.
 
 The following APIs are deprecated in favor of the metadata-derived policy:
 
@@ -112,8 +111,8 @@ The following APIs are deprecated in favor of the metadata-derived policy:
 | `DefaultCacheable` (class, `INSTANCE`, `isDefaultCacheableCommand`) | the built-in metadata-derived policy used automatically by `CacheConfig` |
 | `Cacheable.isCacheable(ProtocolCommand, List)` | `Cacheable.isCacheable(CommandObject)` (default method; sees subcommands) |
 | `CacheKey.getRedisCommand()` | `CacheKey.getCommandObject()` |
-| `AllowAndDenyListWithStringKeys` | `CacheConfig.builder().excludeCommands(...)` |
-| `CacheConfig.Builder.cacheable(...)` | `CacheConfig.builder().excludeCommands(...)` to narrow the default set by command, or `excludeCommands(Cacheable)` to narrow it per invocation (by keys) |
+| `AllowAndDenyListWithStringKeys` | `CacheConfig.builder().intent(...)` |
+| `CacheConfig.Builder.cacheable(...)` | `CacheConfig.builder().intent(Cacheable)` to narrow the default set, by command or per invocation (by keys) |
 
 Existing `Cacheable` implementations keep working unchanged: the new `CommandObject` overload
 delegates to the old signature by default, receiving the container command (e.g. `XINFO`) as
@@ -203,7 +202,13 @@ A fallback supplies metadata only. The eligibility rules still run on whatever m
 resolved, so a fallback cannot make a command cacheable that the rules deny. The two resolvers
 are combined command by command and subcommand by subcommand: for a container command both know,
 the first resolver supplies the container's own record and the subcommands it holds, and the
-subcommands it lacks are taken from the fallback.
+subcommands it lacks are taken from the fallback. A record of the first resolver that holds no
+subcommands answers for the whole command, whatever subcommands the fallback knows below it.
+
+The combined resolver keeps nothing between calls, and the default policy settles the verdict of
+a metadata record when that record is first resolved. A resolver whose metadata changes over
+time is therefore followed as it changes: a command it starts to know, or answers with a new
+record, is judged from then on, the intent included.
 
 ### Customizing the eligibility decision with override records
 
@@ -245,7 +250,7 @@ them once the server metadata is fixed.
 
 The resolver applies to the cache the builder creates from `cacheConfig(...)`: the builder calls
 `CacheFactory.createCache(CacheConfig, CommandMetadataResolver)` with the client's resolver (the
-shared default when none is set), and the default policy, exclusions included, is derived from
+shared default when none is set), and the default policy, the intent included, is derived from
 that resolver. A custom `CacheFactory` set with `cacheFactory(...)` overrides that method and
 receives the same two arguments. `CacheConfig.getCacheable()` is always the policy over the
 shared default metadata, so a factory that wants the client's metadata applied should delegate

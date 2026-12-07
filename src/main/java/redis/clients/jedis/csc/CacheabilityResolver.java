@@ -1,7 +1,5 @@
 package redis.clients.jedis.csc;
 
-import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -26,13 +24,14 @@ import redis.clients.jedis.util.SafeEncoder;
  * {@code script_runner} flag.
  * <p>
  * The metadata comes from the {@link CommandMetadataResolver} (which itself applies the known
- * server metadata fixes), asked with the arguments of the command as they are. The verdict of every
- * metadata record is settled when this policy is created, so deciding on a command is a metadata
- * lookup followed by a verdict lookup. Caller-supplied exclusions can only narrow the eligible set:
- * an excluded command is not cacheable regardless of its metadata verdict, and excluding a
- * container command excludes its subcommands as well. A command without metadata has no verdict: it
- * fails closed and is logged once per command name. Metadata for more commands is supplied through
- * the resolver itself, see {@link CommandMetadataResolver#withFallback(CommandMetadataResolver)}.
+ * server metadata fixes), asked with the arguments of the command as they are. The verdict of a
+ * metadata record is settled when the record is first resolved and kept from then on, so deciding
+ * on a command is a metadata lookup followed by a verdict lookup, and a record the resolver starts
+ * to answer with later is judged like any other. The intent of the caller, a {@link Cacheable}
+ * naming the invocations it does not want cached, is asked only about commands the rules allow, so
+ * it can only narrow the eligible set. A command without metadata has no verdict: it fails closed
+ * and is logged once per command name. Metadata for more commands is supplied through the resolver
+ * itself, see {@link CommandMetadataResolver#withFallback(CommandMetadataResolver)}.
  */
 class CacheabilityResolver implements Cacheable {
 
@@ -61,13 +60,17 @@ class CacheabilityResolver implements Cacheable {
     return resolver;
   }
 
+  // A resolver that replaces its records over time leaves the verdicts of the old ones behind, so
+  // the kept verdicts are dropped at this size; far above the records of one set of metadata
+  static final int MAX_KEPT_VERDICTS = 8192;
+
   private final CommandMetadataResolver metadataResolver;
-  private final Set<ProtocolCommand> excludedCommands;
-  // Verdict of every record in the command trees the metadata resolver lists, with the exclusions
-  // applied. Keyed by the record itself; never changed after construction.
-  private final Map<CommandMetadata, Boolean> verdicts;
-  // user intent: consulted only for commands the rules allow, so it can narrow but never widen
-  private final Cacheable narrowing;
+  // Verdict of every record resolved so far. Keyed by the record itself: CommandMetadata has
+  // identity equality.
+  private final Map<CommandMetadata, Boolean> verdicts = new ConcurrentHashMap<>();
+  // user intent: consulted only for commands the rules allow, so it can narrow but never widen;
+  // null for none
+  private final Cacheable intentCacheable;
 
   /** Unknown command names already warned about, so the hot path logs each name only once. */
   private final Set<String> unknownWarned = ConcurrentHashMap.newKeySet();
@@ -76,33 +79,25 @@ class CacheabilityResolver implements Cacheable {
     this(metadataResolver, null);
   }
 
-  /**
-   * @param excludedCommands commands that are not cacheable whatever their metadata says; copied,
-   *          later changes to the given set have no effect; may be null or empty for none
-   */
-  CacheabilityResolver(CommandMetadataResolver metadataResolver,
-      Set<ProtocolCommand> excludedCommands) {
-    this(metadataResolver, excludedCommands, null);
-  }
-
   private CacheabilityResolver(CommandMetadataResolver metadataResolver,
-      Set<ProtocolCommand> excludedCommands, Cacheable narrowing) {
-    this.narrowing = narrowing;
+      Cacheable intentCacheable) {
+    this.intentCacheable = intentCacheable;
     this.metadataResolver = Objects.requireNonNull(metadataResolver, "metadataResolver");
-    this.excludedCommands = excludedCommands == null || excludedCommands.isEmpty() ? null
-        : new HashSet<>(excludedCommands);
-    this.verdicts = judgeAll();
   }
 
-  CacheabilityResolver withExclusions(Set<ProtocolCommand> excludedCommands, Cacheable narrowing) {
-    return (excludedCommands == null || excludedCommands.isEmpty()) && narrowing == null ? this
-        : new CacheabilityResolver(metadataResolver, excludedCommands, narrowing);
+  /**
+   * This policy narrowed by the intent of the caller.
+   * @param intentCacheable decides which eligible invocations stay cacheable; may be null for none
+   */
+  CacheabilityResolver withIntent(Cacheable intentCacheable) {
+    return intentCacheable == null ? this
+        : new CacheabilityResolver(metadataResolver, intentCacheable);
   }
 
-  // same exclusions over another metadata source; the shared default policy is reused as is
+  // same intent over another metadata source; the shared default policy is reused as is
   CacheabilityResolver withMetadataResolver(CommandMetadataResolver metadataResolver) {
     return metadataResolver == this.metadataResolver ? this
-        : new CacheabilityResolver(metadataResolver, excludedCommands, narrowing);
+        : new CacheabilityResolver(metadataResolver, intentCacheable);
   }
 
   /**
@@ -117,7 +112,7 @@ class CacheabilityResolver implements Cacheable {
       logUnknownCommand(command);
       return false;
     }
-    return verdict && (narrowing == null || narrowing.isCacheable(command, keys));
+    return verdict && (intentCacheable == null || intentCacheable.isCacheable(command, keys));
   }
 
   @Override
@@ -128,7 +123,7 @@ class CacheabilityResolver implements Cacheable {
       logUnknownCommand(arguments.getCommand());
       return false;
     }
-    return verdict && (narrowing == null || narrowing.isCacheable(commandObject));
+    return verdict && (intentCacheable == null || intentCacheable.isCacheable(commandObject));
   }
 
   boolean isEligible(CommandArguments arguments) {
@@ -142,8 +137,15 @@ class CacheabilityResolver implements Cacheable {
       return null;
     }
     Boolean verdict = verdicts.get(metadata);
-    // a record the resolver does not list is judged as it comes
-    return verdict != null ? verdict : Boolean.valueOf(isClientSideCacheable(metadata));
+    if (verdict == null) {
+      // first sight of this record
+      verdict = isClientSideCacheable(metadata);
+      if (verdicts.size() >= MAX_KEPT_VERDICTS) {
+        verdicts.clear();
+      }
+      verdicts.put(metadata, verdict);
+    }
+    return verdict;
   }
 
   // only a command without metadata is unknown; a container command answers for the arguments
@@ -170,43 +172,6 @@ class CacheabilityResolver implements Cacheable {
       }
     }
     return name;
-  }
-
-  /**
-   * Verdict of every record in the command trees the {@link CommandMetadataResolver} lists, built
-   * in layers: first every command and everything below it is judged by its metadata (known server
-   * metadata fixes already applied), then the caller-supplied exclusions are recorded as not
-   * cacheable.
-   */
-  private Map<CommandMetadata, Boolean> judgeAll() {
-    Map<CommandMetadata, Boolean> verdicts = new IdentityHashMap<>();
-    for (CommandMetadata metadata : metadataResolver.allCommandMetadata()) {
-      judge(metadata, verdicts);
-    }
-    if (excludedCommands != null) {
-      for (ProtocolCommand excluded : excludedCommands) {
-        // the metadata resolver finds the command in whatever form the caller gave it
-        CommandMetadata metadata = metadataResolver.resolve(new CommandArguments(excluded));
-        if (metadata != null) {
-          exclude(metadata, verdicts);
-        }
-      }
-    }
-    return verdicts;
-  }
-
-  private static void judge(CommandMetadata metadata, Map<CommandMetadata, Boolean> verdicts) {
-    verdicts.put(metadata, isClientSideCacheable(metadata));
-    for (CommandMetadata subcommand : metadata.getSubcommands()) {
-      judge(subcommand, verdicts);
-    }
-  }
-
-  private static void exclude(CommandMetadata metadata, Map<CommandMetadata, Boolean> verdicts) {
-    verdicts.put(metadata, false);
-    for (CommandMetadata subcommand : metadata.getSubcommands()) {
-      exclude(subcommand, verdicts);
-    }
   }
 
   static boolean isClientSideCacheable(CommandMetadata m) {

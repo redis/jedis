@@ -1,7 +1,6 @@
 package redis.clients.jedis;
 
 import java.nio.file.Paths;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -127,10 +126,5 @@ final class MetadataResolver implements CommandMetadataResolver {
   @Override
   public CommandMetadata resolve(CommandArguments args) {
     return commandIndex().resolve(args);
-  }
-
-  @Override
-  public Collection<CommandMetadata> allCommandMetadata() {
-    return commandIndex().records();
   }
 }

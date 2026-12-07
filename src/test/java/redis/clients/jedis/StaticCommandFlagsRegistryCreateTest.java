@@ -87,7 +87,6 @@ public class StaticCommandFlagsRegistryCreateTest {
     CommandMetadataResolver resolver = customResolver();
     MetadataRegistry registry = StaticCommandFlagsRegistry.create(resolver);
 
-    assertSame(resolver.allCommandMetadata(), registry.allCommandMetadata());
     assertSame(resolver.resolve(new CommandArguments(Command.GET)),
       registry.resolve(new CommandArguments(Command.GET)));
   }

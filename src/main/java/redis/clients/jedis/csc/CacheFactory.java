@@ -19,7 +19,7 @@ public class CacheFactory {
   /**
    * Creates the cache for a client from its cache configuration and command metadata. With the
    * default policy the cacheability of commands is derived from the given metadata resolver,
-   * keeping the exclusions of the configuration. Client builders call this method during build;
+   * keeping the user intent of the configuration. Client builders call this method during build;
    * override it to supply a custom {@link Cache} implementation.
    * @param config the cache configuration
    * @param metadataResolver the command metadata of the client the cache is created for
@@ -41,7 +41,7 @@ public class CacheFactory {
   }
 
   // The policy a cache created for the given metadata resolver must apply: without a user
-  // customization the metadata-derived policy over that resolver (exclusions kept).
+  // customization the metadata-derived policy over that resolver (user intent kept).
   private Cacheable resolveCacheable(CacheConfig config, CommandMetadataResolver metadataResolver) {
     JedisAsserts.notNull(metadataResolver, "metadataResolver must not be null");
     Cacheable cacheable = config.getCacheable();

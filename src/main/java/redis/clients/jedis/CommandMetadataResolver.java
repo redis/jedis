@@ -1,7 +1,5 @@
 package redis.clients.jedis;
 
-import java.util.Collection;
-
 import redis.clients.jedis.annots.Experimental;
 import redis.clients.jedis.util.JedisAsserts;
 
@@ -36,20 +34,13 @@ public interface CommandMetadataResolver {
   CommandMetadata resolve(CommandArguments args);
 
   /**
-   * Returns the metadata of every command this resolver knows. Subcommands are not listed on their
-   * own; each is held by the record of its container command, see
-   * {@link CommandMetadata#getSubcommands()}. These are the same records
-   * {@link #resolve(CommandArguments)} returns.
-   * @return the metadata records of all commands of this resolver
-   * @since 8.2
-   */
-  Collection<CommandMetadata> allCommandMetadata();
-
-  /**
    * Returns a resolver that asks this resolver first, with the arguments as they are given, and the
    * given fallback for what this resolver does not know. The two are combined command by command
    * and subcommand by subcommand: a container command both resolvers know keeps the record and the
    * subcommands of this resolver, and takes from the fallback the subcommands this resolver lacks.
+   * A record of this resolver that holds no subcommands answers for the whole command, whatever
+   * subcommands the fallback knows below it. The combined resolver keeps nothing between calls, so
+   * metadata either of the two starts to resolve later is found from then on.
    * @param fallback the resolver asked for commands and subcommands this resolver does not know
    * @return the combined resolver
    * @throws IllegalArgumentException if the fallback is null

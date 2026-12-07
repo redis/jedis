@@ -14,8 +14,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.EnumSet;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -119,7 +117,6 @@ public class CommandMetadataResolverFactoryTest {
     assertTrue(resolver.resolve(new CommandArguments(Command.GET)).hasFlag("readonly"));
     assertTrue(
       resolver.resolve(new CommandArguments(Command.CONFIG).add(Keyword.GET)).hasFlag("admin"));
-    assertEquals(2, resolver.allCommandMetadata().size());
   }
 
   @Test
@@ -133,27 +130,12 @@ public class CommandMetadataResolverFactoryTest {
   }
 
   @Test
-  public void allCommandMetadataEnumeratesCommandsWithTheirSubcommandsNested() throws IOException {
-    CommandMetadataResolver resolver = CommandMetadataResolverFactory
-        .fromFile(customMetadataFile());
-
-    Set<String> names = resolver.allCommandMetadata().stream()
-        .map(metadata -> metadata.getName().toString()).collect(Collectors.toSet());
-    assertEquals(3, names.size());
-    assertTrue(names.contains("GET"));
-    assertTrue(names.contains("TOUCH"));
-    assertTrue(names.contains("MEMORY"));
-    assertEquals(1, resolver.resolve(new CommandArguments(Command.MEMORY)).getSubcommands().size());
-  }
-
-  @Test
   public void fromFileLoadsTheRepositoryMetadataFile() {
     CommandMetadataResolver resolver = CommandMetadataResolverFactory
         .fromFile(Paths.get("CommandMetadata.json"));
     CommandMetadata get = resolver.resolve(new CommandArguments(Command.GET));
     assertEquals(new MetadataResolver().resolve(new CommandArguments(Command.GET)).getFlags(),
       get.getFlags());
-    assertFalse(resolver.allCommandMetadata().isEmpty());
   }
 
   @Test
@@ -181,7 +163,6 @@ public class CommandMetadataResolverFactoryTest {
     CommandMetadataResolver resolver = CommandMetadataResolverFactory.defaultResolver();
     assertEquals(new MetadataResolver().resolve(new CommandArguments(Command.GET)).getFlags(),
       resolver.resolve(new CommandArguments(Command.GET)).getFlags());
-    assertFalse(resolver.allCommandMetadata().isEmpty());
   }
 
   @Test
@@ -199,7 +180,6 @@ public class CommandMetadataResolverFactoryTest {
     assertEquals(1, resolved.getFirstKey());
     assertTrue(resolved.hasKeyNameSpec());
     assertNull(resolver.resolve(new CommandArguments(Command.SET)));
-    assertEquals(1, resolver.allCommandMetadata().size());
   }
 
   @Test
@@ -211,7 +191,6 @@ public class CommandMetadataResolverFactoryTest {
 
     assertSame(usage, resolver.resolve(new CommandArguments(Command.MEMORY).add(Keyword.USAGE)));
     assertEquals(1, resolver.resolve(new CommandArguments(Command.MEMORY)).getSubcommands().size());
-    assertEquals(1, resolver.allCommandMetadata().size());
   }
 
   @Test

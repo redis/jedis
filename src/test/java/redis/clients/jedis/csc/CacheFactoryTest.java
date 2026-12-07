@@ -8,8 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Collections;
-
 import org.junit.jupiter.api.Test;
 
 import redis.clients.jedis.BuilderFactory;
@@ -91,18 +89,18 @@ public class CacheFactoryTest {
   }
 
   @Test
-  public void exclusionsReachCustomCacheClass() {
+  public void intentReachesCustomCacheClass() {
     RecordingCache cache = create(
-      CacheConfig.builder().excludeCommands(Collections.singleton(Command.GET)));
+      CacheConfig.builder().intent((command, keys) -> command != Command.GET));
     assertEquals(3, cache.constructorArity);
     assertFalse(cache.isCacheable(GET));
     assertTrue(cache.isCacheable(MGET));
   }
 
   @Test
-  public void explicitNullCacheableRejectsExclusions() {
+  public void explicitNullCacheableRejectsIntent() {
     assertThrows(IllegalArgumentException.class, () -> CacheConfig.builder().cacheable(null)
-        .excludeCommands(Collections.singleton(Command.GET)).build());
+        .intent((command, keys) -> command != Command.GET).build());
   }
 
   @Test

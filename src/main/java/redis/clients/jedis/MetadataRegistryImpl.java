@@ -1,6 +1,5 @@
 package redis.clients.jedis;
 
-import java.util.Collection;
 import java.util.EnumSet;
 
 import redis.clients.jedis.util.JedisAsserts;
@@ -17,11 +16,6 @@ class MetadataRegistryImpl implements MetadataRegistry {
   @Override
   public CommandMetadata resolve(CommandArguments args) {
     return metadataResolver.resolve(args);
-  }
-
-  @Override
-  public Collection<CommandMetadata> allCommandMetadata() {
-    return metadataResolver.allCommandMetadata();
   }
 
   @Override

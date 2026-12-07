@@ -5,15 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -43,6 +39,11 @@ public class CommandMetadataResolverFallbackTest {
     for (CommandMetadata entry : entries) {
       tree.put(entry.getName(), entry);
     }
+    return resolver(tree);
+  }
+
+  // over the given map as it is, so records put into it later are resolved from then on
+  private static CommandMetadataResolver resolver(Map<Rawable, CommandMetadata> tree) {
     return new CommandMetadataResolver() {
       @Override
       public CommandMetadata resolve(CommandArguments args) {
@@ -53,25 +54,12 @@ public class CommandMetadataResolverFallbackTest {
         CommandMetadata subcommand = metadata.getSubcommand(args.get(1));
         return subcommand != null ? subcommand : metadata;
       }
-
-      @Override
-      public Collection<CommandMetadata> allCommandMetadata() {
-        return tree.values();
-      }
     };
   }
 
   private static ProtocolCommand command(String name) {
     byte[] raw = SafeEncoder.encode(name);
     return () -> raw;
-  }
-
-  private static Set<String> names(Collection<CommandMetadata> all) {
-    Set<String> names = new HashSet<>();
-    for (CommandMetadata metadata : all) {
-      names.add(metadata.getName().toString());
-    }
-    return names;
   }
 
   @Test
@@ -94,19 +82,6 @@ public class CommandMetadataResolverFallbackTest {
   }
 
   @Test
-  public void allCommandMetadataIsTheUnionWithThePrimaryTakingPrecedence() {
-    CommandMetadata primaryGet = metadata("GET", "write");
-    CommandMetadataResolver chained = resolver(primaryGet)
-        .withFallback(resolver(metadata("GET", "readonly"), metadata("HGET", "readonly")));
-
-    Collection<CommandMetadata> all = chained.allCommandMetadata();
-    assertEquals(new HashSet<>(Arrays.asList("GET", "HGET")), names(all));
-    assertEquals(2, all.size());
-    assertSame(primaryGet,
-      all.stream().filter(m -> m.getName().equals(CommandName.of("GET"))).findFirst().get());
-  }
-
-  @Test
   public void primaryIsAskedWithTheSubcommandBeforeTheFallback() {
     CommandMetadata primaryXinfo = container("XINFO", "STREAM");
     CommandMetadata fallbackXinfo = container("XINFO", "STREAM", "GROUPS");
@@ -120,43 +95,67 @@ public class CommandMetadataResolverFallbackTest {
       chained.resolve(new CommandArguments(Command.XINFO).add(Keyword.GROUPS)));
     assertEquals("USAGE", chained.resolve(new CommandArguments(Command.MEMORY).add(Keyword.USAGE))
         .getName().toString());
-    // a subcommand neither knows leaves the container to answer
-    assertSame(chained.resolve(new CommandArguments(Command.XINFO)),
+    // the container itself, and a subcommand neither knows, are answered by the primary's record,
+    // which is left as it was
+    assertSame(primaryXinfo, chained.resolve(new CommandArguments(Command.XINFO)));
+    assertSame(primaryXinfo,
       chained.resolve(new CommandArguments(Command.XINFO).add(Keyword.CONSUMERS)));
-  }
-
-  @Test
-  public void allCommandMetadataMergesTheTwoTreesSubcommandBySubcommand() {
-    CommandMetadata primaryXinfo = container("XINFO", "STREAM");
-    CommandMetadata fallbackXinfo = container("XINFO", "STREAM", "GROUPS");
-    CommandMetadataResolver chained = resolver(primaryXinfo)
-        .withFallback(resolver(fallbackXinfo, container("MEMORY", "USAGE")));
-
-    Collection<CommandMetadata> all = chained.allCommandMetadata();
-    assertEquals(new HashSet<>(Arrays.asList("XINFO", "MEMORY")), names(all));
-    CommandMetadata xinfo = all.stream().filter(m -> m.getName().equals(CommandName.of("XINFO")))
-        .findFirst().get();
-    assertEquals(new HashSet<>(Arrays.asList("STREAM", "GROUPS")), names(xinfo.getSubcommands()));
-    // the listed records are the ones resolve returns
-    assertSame(xinfo, chained.resolve(new CommandArguments(Command.XINFO)));
-    assertSame(chained.resolve(new CommandArguments(Command.XINFO).add(Keyword.STREAM)),
-      xinfo.getSubcommand(Keyword.STREAM));
-    assertSame(chained.resolve(new CommandArguments(Command.XINFO).add(Keyword.GROUPS)),
-      xinfo.getSubcommand(Keyword.GROUPS));
-    // the primary's own record is left as it was
     assertEquals(1, primaryXinfo.getSubcommands().size());
   }
 
   @Test
-  public void primaryRecordsAreListedAsTheyAreWhenTheFallbackAddsNothingBelowThem() {
-    CommandMetadata primaryXinfo = container("XINFO", "STREAM", "GROUPS");
-    CommandMetadata primaryGet = metadata("GET", "write");
-    CommandMetadataResolver chained = resolver(primaryXinfo, primaryGet)
-        .withFallback(resolver(container("XINFO", "STREAM"), metadata("GET", "readonly")));
+  public void primaryRecordWithoutSubcommandsAnswersForTheWholeCommand() {
+    CommandMetadata primaryXinfo = metadata("XINFO", "write");
+    CommandMetadataResolver chained = resolver(primaryXinfo)
+        .withFallback(resolver(container("XINFO", "STREAM", "GROUPS")));
 
     assertSame(primaryXinfo, chained.resolve(new CommandArguments(Command.XINFO)));
-    assertTrue(chained.allCommandMetadata().contains(primaryXinfo));
-    assertTrue(chained.allCommandMetadata().contains(primaryGet));
+    assertSame(primaryXinfo,
+      chained.resolve(new CommandArguments(Command.XINFO).add(Keyword.STREAM)));
+  }
+
+  @Test
+  public void metadataThatAppearsAfterTheFirstCallIsFollowed() {
+    Map<Rawable, CommandMetadata> primary = new LinkedHashMap<>();
+    Map<Rawable, CommandMetadata> fallback = new LinkedHashMap<>();
+    CommandMetadata fallbackGet = metadata("GET", "readonly");
+    fallback.put(fallbackGet.getName(), fallbackGet);
+    CommandMetadataResolver chained = resolver(primary).withFallback(resolver(fallback));
+
+    CommandArguments get = new CommandArguments(Command.GET);
+    CommandArguments xinfoGroups = new CommandArguments(Command.XINFO).add(Keyword.GROUPS);
+    assertSame(fallbackGet, chained.resolve(get));
+    assertNull(chained.resolve(xinfoGroups));
+
+    // the primary starts to know a command the fallback answered for, and a container
+    CommandMetadata primaryGet = metadata("GET", "write");
+    CommandMetadata primaryXinfo = container("XINFO", "STREAM");
+    primary.put(primaryGet.getName(), primaryGet);
+    primary.put(primaryXinfo.getName(), primaryXinfo);
+    assertSame(primaryGet, chained.resolve(get));
+    assertSame(primaryXinfo, chained.resolve(xinfoGroups));
+
+    // the fallback starts to know a subcommand of that container
+    CommandMetadata fallbackXinfo = container("XINFO", "GROUPS");
+    fallback.put(fallbackXinfo.getName(), fallbackXinfo);
+    assertSame(fallbackXinfo.getSubcommand(Keyword.GROUPS), chained.resolve(xinfoGroups));
+  }
+
+  @Test
+  public void subcommandsAreFoundThroughAChainOfFallbacks() {
+    CommandMetadata first = container("XINFO", "STREAM");
+    CommandMetadata second = container("XINFO", "GROUPS");
+    CommandMetadata third = container("XINFO", "GROUPS", "CONSUMERS");
+    CommandMetadataResolver chained = resolver(first).withFallback(resolver(second))
+        .withFallback(resolver(third));
+
+    assertSame(first.getSubcommand(Keyword.STREAM),
+      chained.resolve(new CommandArguments(Command.XINFO).add(Keyword.STREAM)));
+    assertSame(second.getSubcommand(Keyword.GROUPS),
+      chained.resolve(new CommandArguments(Command.XINFO).add(Keyword.GROUPS)));
+    assertSame(third.getSubcommand(Keyword.CONSUMERS),
+      chained.resolve(new CommandArguments(Command.XINFO).add(Keyword.CONSUMERS)));
+    assertSame(first, chained.resolve(new CommandArguments(Command.XINFO).add(Keyword.HELP)));
   }
 
   @Test

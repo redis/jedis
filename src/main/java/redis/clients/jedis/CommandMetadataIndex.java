@@ -22,14 +22,11 @@ import redis.clients.jedis.util.JedisAsserts;
 final class CommandMetadataIndex {
 
   private static final CommandMetadataIndex EMPTY = new CommandMetadataIndex(
-      Collections.emptyList(), Collections.emptyMap());
+      Collections.emptyMap());
 
-  private final Collection<CommandMetadata> records;
   private final Map<Rawable, CommandMetadata> byRawable;
 
-  private CommandMetadataIndex(Collection<CommandMetadata> records,
-      Map<Rawable, CommandMetadata> byRawable) {
-    this.records = Collections.unmodifiableCollection(records);
+  private CommandMetadataIndex(Map<Rawable, CommandMetadata> byRawable) {
     this.byRawable = byRawable;
   }
 
@@ -59,7 +56,7 @@ final class CommandMetadataIndex {
         byRawable.put(constant, record);
       }
     }
-    return new CommandMetadataIndex(records, byRawable);
+    return new CommandMetadataIndex(byRawable);
   }
 
   /**
@@ -84,11 +81,6 @@ final class CommandMetadataIndex {
       metadata = byRawable.get(CommandName.of(rawable));
     }
     return metadata;
-  }
-
-  /** The mapped records, each once. */
-  Collection<CommandMetadata> records() {
-    return records;
   }
 
   /** The command and keyword constants of Jedis by name, collected on first use. */

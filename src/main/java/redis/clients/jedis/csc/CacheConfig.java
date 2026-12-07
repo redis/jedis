@@ -1,18 +1,14 @@
 package redis.clients.jedis.csc;
 
-import java.util.Set;
 import java.util.function.Supplier;
-import java.util.Collections;
-import java.util.HashSet;
 
-import redis.clients.jedis.commands.ProtocolCommand;
 import redis.clients.jedis.util.JedisAsserts;
 
 public class CacheConfig {
 
     private int maxSize;
     // the effective policy over the shared default metadata: a CacheabilityResolver (carrying
-    // the exclusions) unless the user provided a custom Cacheable
+    // the user intent) unless the user provided a custom Cacheable
     private Cacheable cacheable;
     private EvictionPolicy evictionPolicy;
     private Class cacheClass;
@@ -62,8 +58,9 @@ public class CacheConfig {
         private final int DEFAULT_MAX_SIZE = 10000;
         private int maxSize = DEFAULT_MAX_SIZE;
         private Cacheable cacheable = DefaultCacheable.INSTANCE;
-        private Set<ProtocolCommand> excludedCommands = Collections.emptySet();
-        private Cacheable narrowingCacheable;
+        // user intent: what the caller does not want cached among the commands the default
+        // policy allows
+        private Cacheable intentCacheable;
         private EvictionPolicy evictionPolicy;
         private Class cacheClass;
         private Supplier<EvictionPolicy> evictionPolicySupplier;
@@ -98,39 +95,18 @@ public class CacheConfig {
         }
 
         /**
-         * Excludes the given commands from client-side caching, narrowing the eligible command set.
-         * Exclusions can only narrow: a command that is not cacheable by the default policy cannot
-         * be made cacheable. Excluding a container command excludes its subcommands as well; to
-         * exclude a single subcommand use {@link #excludeCommands(Cacheable)}. Cannot be combined
-         * with {@link #cacheable(Cacheable)}.
-         * @param commands commands to exclude; copied, later changes to the given set have no
-         *            effect
+         * Sets the intent of the caller: a {@link Cacheable} that tells which command invocations
+         * the caller wants cached. The given policy is consulted only for commands the default
+         * policy allows; an invocation it reports as not cacheable is not cached. It can only
+         * narrow the cached set: a command the default policy denies stays not cacheable whatever
+         * the given policy returns. Cannot be combined with {@link #cacheable(Cacheable)}.
+         * @param intent decides which eligible invocations stay cacheable; must not be null
          * @return this builder
          * @since 8.2
          */
-        public Builder excludeCommands(Set<ProtocolCommand> commands) {
-            JedisAsserts.notNull(commands, "commands cannot be null");
-            for (ProtocolCommand command : commands) {
-                JedisAsserts.notNull(command, "commands cannot contain null elements");
-            }
-            this.excludedCommands = new HashSet<>(commands);
-            return this;
-        }
-
-        /**
-         * Excludes command invocations from client-side caching through a {@link Cacheable}. The
-         * given policy is consulted only for commands the default policy allows; an invocation
-         * it reports as not cacheable is excluded. It can only narrow the cached set: a command
-         * the default policy denies stays not cacheable whatever the given policy returns. Can be
-         * combined with {@link #excludeCommands(Set)}; cannot be combined with
-         * {@link #cacheable(Cacheable)}.
-         * @param cacheable decides which eligible invocations stay cacheable; must not be null
-         * @return this builder
-         * @since 8.2
-         */
-        public Builder excludeCommands(Cacheable cacheable) {
-            JedisAsserts.notNull(cacheable, "cacheable cannot be null");
-            this.narrowingCacheable = cacheable;
+        public Builder intent(Cacheable intent) {
+            JedisAsserts.notNull(intent, "intent cannot be null");
+            this.intentCacheable = intent;
             return this;
         }
 
@@ -154,10 +130,10 @@ public class CacheConfig {
             if (this.cacheable != null && this.cacheable.getClass() == DefaultCacheable.class) {
                 // no user customization: the metadata-derived policy decides
                 cacheConfig.cacheable = CacheabilityResolver.defaultResolver()
-                        .withExclusions(this.excludedCommands, this.narrowingCacheable);
+                        .withIntent(this.intentCacheable);
             } else {
-                JedisAsserts.isTrue(excludedCommands.isEmpty() && narrowingCacheable == null,
-                    "Cannot provide both a custom Cacheable and exclusions. Pick either custom Cacheable or exclusion.");
+                JedisAsserts.isTrue(intentCacheable == null,
+                    "Cannot provide both a custom Cacheable and an intent. Pick either the custom Cacheable or the intent.");
                 // for now a user-provided Cacheable decides alone, to avoid a behavioural
                 // breaking change in a minor release; the resolver only reports where they diverge
                 if (this.cacheable != null) {

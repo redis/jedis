@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Collection;
-import java.util.Collections;
 import java.util.EnumSet;
 
 import org.junit.jupiter.api.Test;
@@ -33,7 +31,6 @@ public class MetadataRegistryImplTest {
   public void metadataIsTheMetadataOfTheResolver() {
     MetadataRegistry registry = new MetadataRegistryImpl(defaults);
 
-    assertSame(defaults.allCommandMetadata(), registry.allCommandMetadata());
     assertSame(defaults.resolve(new CommandArguments(Command.GET)),
       registry.resolve(new CommandArguments(Command.GET)));
     assertSame(defaults.resolve(new CommandArguments(Command.XINFO).add(Keyword.STREAM)),
@@ -129,11 +126,6 @@ public class MetadataRegistryImplTest {
       public CommandMetadata resolve(CommandArguments args) {
         return current[0];
       }
-
-      @Override
-      public Collection<CommandMetadata> allCommandMetadata() {
-        return Collections.singletonList(current[0]);
-      }
     };
     MetadataRegistry registry = new MetadataRegistryImpl(resolver);
     CommandArguments arguments = new CommandArguments(command("MYCMD"));
@@ -143,30 +135,6 @@ public class MetadataRegistryImplTest {
         .build();
     assertEquals(EnumSet.of(CommandFlag.WRITE), registry.getFlags(arguments));
     assertEquals(RequestPolicy.ALL_SHARDS, registry.getRequestPolicy(arguments));
-  }
-
-  @Test
-  public void recordTheResolverDoesNotListIsStillAnswered() {
-    CommandMetadata record = CommandMetadata.builder("MYCMD").flags("readonly", "fast")
-        .tips("request_policy:all_shards", "response_policy:agg_sum").build();
-    // resolves the record, lists nothing
-    CommandMetadataResolver resolver = new CommandMetadataResolver() {
-      @Override
-      public CommandMetadata resolve(CommandArguments args) {
-        return record;
-      }
-
-      @Override
-      public Collection<CommandMetadata> allCommandMetadata() {
-        return Collections.emptyList();
-      }
-    };
-    MetadataRegistry registry = new MetadataRegistryImpl(resolver);
-    CommandArguments arguments = new CommandArguments(command("MYCMD"));
-
-    assertEquals(EnumSet.of(CommandFlag.READONLY, CommandFlag.FAST), registry.getFlags(arguments));
-    assertEquals(RequestPolicy.ALL_SHARDS, registry.getRequestPolicy(arguments));
-    assertEquals(ResponsePolicy.AGG_SUM, registry.getResponsePolicy(arguments));
   }
 
   @Test

@@ -664,6 +664,13 @@
 						<include>**/*Himport*.java</include>
 						<include>**/ConnectionRegistry*.java</include>
 						<include>**/CommandObjectTest.java</include>
+						<include>**/MetadataReader.java</include>
+						<include>**/MetadataResolver.java</include>
+						<include>**/BuiltInMetadata.java</include>
+						<include>**/MetadataReaderTest.java</include>
+						<include>**/MetadataResolverTest.java</include>						
+						<include>**/*CommandMetadata*.java</include>
+						<include>**/ProtocolCommands.java</include>
 						<include>**/Rebind*.java</include>
 						<include>**/TimeoutOptions.java</include>
 						<include>**/*Handler.java</include>

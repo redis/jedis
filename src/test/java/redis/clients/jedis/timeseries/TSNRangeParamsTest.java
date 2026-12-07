@@ -33,6 +33,12 @@ public class TSNRangeParamsTest {
   class ValidationTests {
 
     @Test
+    public void filterByTSEmptyThrows() {
+      assertThrows(IllegalArgumentException.class,
+        () -> TSNRangeParams.nrangeParams().filterByTS());
+    }
+
+    @Test
     public void aggregatorsEmptyArrayThrows() {
       assertThrows(IllegalArgumentException.class,
         () -> TSNRangeParams.nrangeParams().aggregation(new AggregationType[0], 1000L));
@@ -186,18 +192,6 @@ public class TSNRangeParamsTest {
           RawableFactory.from(AggregationType.LAST.getRaw()), RawableFactory.from(1000L),
           redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.BUCKETTIMESTAMP,
           RawableFactory.from(PLUS), EMPTY));
-    }
-
-    @Test
-    public void filterByTSEmptyIsOmitted() {
-      TSNRangeParams params = TSNRangeParams.nrangeParams().filterByTS();
-      CommandArguments args = args();
-      params.addParams(args);
-
-      // Expected: TS.NRANGE - + (no FILTER_BY_TS)
-      assertThat(args, hasArgumentCount(3));
-      assertThat(args, hasArguments(TimeSeriesCommand.NRANGE, RawableFactory.from(MINUS),
-        RawableFactory.from(PLUS)));
     }
 
     @Test

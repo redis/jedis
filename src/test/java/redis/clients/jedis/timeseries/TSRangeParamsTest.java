@@ -25,6 +25,11 @@ public class TSRangeParamsTest {
   class ValidationTests {
 
     @Test
+    public void filterByTSEmptyThrows() {
+      assertThrows(IllegalArgumentException.class, () -> TSRangeParams.rangeParams().filterByTS());
+    }
+
+    @Test
     public void aggregatorsEmptyArrayThrowsException() {
       assertThrows(IllegalArgumentException.class,
         () -> TSRangeParams.rangeParams().aggregation(new AggregationType[0], 1000L));
@@ -117,18 +122,6 @@ public class TSRangeParamsTest {
       assertThat(args, hasArguments(TimeSeriesCommand.RANGE, RawableFactory.from(MINUS),
         RawableFactory.from(PLUS)));
       assertThat(args, not(hasArgument(3, AGGREGATION)));
-    }
-
-    @Test
-    public void filterByTSEmptyIsOmitted() {
-      TSRangeParams params = TSRangeParams.rangeParams().filterByTS();
-      CommandArguments args = new CommandArguments(TimeSeriesCommand.RANGE);
-      params.addParams(args);
-
-      // Expected: TS.RANGE - + (no FILTER_BY_TS)
-      assertThat(args, hasArgumentCount(3));
-      assertThat(args, hasArguments(TimeSeriesCommand.RANGE, RawableFactory.from(MINUS),
-        RawableFactory.from(PLUS)));
     }
 
     @Test

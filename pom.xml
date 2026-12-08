@@ -608,6 +608,7 @@
 						<include>**/*JedisClientConfig*.java</include>
 
 						<include>**/resps/LibraryInfoTest.java</include>
+						<include>**/resps/AccessControlLogEntryTest.java</include>
 						<include>**/*Matchers.java</include>
 						<include>**/*TestUtil.java</include>
 						<include>**/executors/aggregators/*.java</include>

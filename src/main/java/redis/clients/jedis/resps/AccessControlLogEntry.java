@@ -110,7 +110,7 @@ public class AccessControlLogEntry implements Serializable {
     String[] entries = clientInfo.split(" ");
     Map<String, String> clientInfoMap = new LinkedHashMap<>(entries.length);
     for (String entry : entries) {
-      String[] kvArray = entry.split("=");
+      String[] kvArray = entry.split("=", 2);
       clientInfoMap.put(kvArray[0], (kvArray.length == 2) ? kvArray[1] : "");
     }
     return clientInfoMap;

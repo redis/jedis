@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -14,6 +15,12 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -105,6 +112,59 @@ public class JedisSafeAuthenticatorTest {
     assertEquals(Arrays.asList("auth:OK", "ping:PONG"), handled);
     assertTrue(authenticator.resultHandler.isEmpty());
     verify(listener).onConnectionAuthenticationError(failure);
+  }
+
+  @Test
+  public void serializesConcurrentSendAndFlushCommands() throws Exception {
+    JedisSafeAuthenticator authenticator = new JedisSafeAuthenticator();
+    configureConnection(authenticator);
+    CountDownLatch firstEntered = new CountDownLatch(1);
+    CountDownLatch releaseFirst = new CountDownLatch(1);
+    AtomicBoolean inFlight = new AtomicBoolean();
+    AtomicBoolean overlapped = new AtomicBoolean();
+    AtomicInteger sends = new AtomicInteger();
+
+    doAnswer(invocation -> {
+      if (!inFlight.compareAndSet(false, true)) {
+        overlapped.set(true);
+        releaseFirst.countDown();
+      }
+      try {
+        if (sends.incrementAndGet() == 1) {
+          firstEntered.countDown();
+          assertTrue(releaseFirst.await(5, TimeUnit.SECONDS));
+        }
+      } finally {
+        inFlight.set(false);
+      }
+      return null;
+    }).when(authenticator.client).sendCommand(any(CommandArguments.class));
+
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    try {
+      Future<?> first = executor
+          .submit(() -> authenticator.sendAndFlushCommand(Command.SUBSCRIBE, "ch1"));
+      assertTrue(firstEntered.await(5, TimeUnit.SECONDS));
+      Future<?> second = executor
+          .submit(() -> authenticator.sendAndFlushCommand(Command.SUBSCRIBE, "ch2"));
+
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (!authenticator.commandSync.hasQueuedThreads() && !overlapped.get()
+          && System.nanoTime() < deadline) {
+        Thread.yield();
+      }
+      releaseFirst.countDown();
+
+      first.get(5, TimeUnit.SECONDS);
+      second.get(5, TimeUnit.SECONDS);
+    } finally {
+      executor.shutdownNow();
+    }
+
+    assertFalse(overlapped.get());
+    assertEquals(2, sends.get());
+    assertNull(authenticator.pendingTokenRef.get());
+    assertFalse(authenticator.commandSync.isLocked());
   }
 
   private static AuthXEventListener configureConnection(JedisSafeAuthenticator authenticator) {

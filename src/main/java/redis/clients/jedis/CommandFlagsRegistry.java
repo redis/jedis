@@ -5,7 +5,12 @@ import java.util.EnumSet;
 /**
  * Registry interface for command flags. Provides a mapping from Redis commands to their flags. This
  * interface allows for different implementations of the flags registry.
+ * @deprecated Command flags and cluster request/response policies are answered from command
+ *             metadata. To give a cluster client its own, pass a {@link CommandMetadataResolver} to
+ *             the client builder's {@code commandMetadataResolver(...)} method.
+ *             {@link MetadataRegistry} is the type that takes over from this one.
  */
+@Deprecated
 public interface CommandFlagsRegistry {
 
   /**

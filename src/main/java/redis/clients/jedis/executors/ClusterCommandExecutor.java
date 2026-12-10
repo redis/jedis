@@ -53,8 +53,11 @@ public class ClusterCommandExecutor implements CommandExecutor {
   protected final CommandFlagsRegistry flags;
 
   /**
-   * @deprecated use {@link #ClusterCommandExecutor(ClusterConnectionProvider, int, Duration, CommandFlagsRegistry)}
-   * instead. This constructor will be removed in the next major version.
+   * @deprecated This constructor will be removed in the next major version. Build the client
+   *             through its builder, which creates the executor from the client's
+   *             {@link CommandMetadataResolver}. To create an executor directly, use
+   *             {@link #ClusterCommandExecutor(ClusterConnectionProvider, int, Duration, CommandFlagsRegistry)}
+   *             with a {@link MetadataRegistry}.
    */
   @Deprecated
   public ClusterCommandExecutor(ClusterConnectionProvider provider, int maxAttempts,

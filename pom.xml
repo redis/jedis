@@ -665,6 +665,15 @@
 						<include>**/*Himport*.java</include>
 						<include>**/ConnectionRegistry*.java</include>
 						<include>**/CommandObjectTest.java</include>
+						<include>**/CacheabilityResolver.java</include>
+						<include>**/CustomCacheablePolicy.java</include>
+						<include>**/CacheabilityResolverTest.java</include>
+						<include>**/CustomCacheablePolicyTest.java</include>
+						<include>**/DefaultCacheableTest.java</include>
+						<include>**/CacheabilityResolverIntegrationTest.java</include>
+						<include>**/*Metadata*.java</include>
+						<include>**/ProtocolCommands.java</include>
+						<include>**/CacheFactory*.java</include>
 						<include>**/Rebind*.java</include>
 						<include>**/TimeoutOptions.java</include>
 						<include>**/*Handler.java</include>

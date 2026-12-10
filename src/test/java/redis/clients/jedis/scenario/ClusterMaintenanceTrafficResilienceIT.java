@@ -125,6 +125,7 @@ public class ClusterMaintenanceTrafficResilienceIT extends ClusterMaintNotificat
     int exemptMoved = 0;
     int exemptPool = 0;
     int exemptConnection = 0;
+    int exemptStall = 0;
     for (Failure failure : metered.failures()) {
       HostAndPort ownerBefore = owners[failure.slot];
       boolean slotMoved = !ownerBefore.equals(ownersAfter[failure.slot]);
@@ -136,15 +137,20 @@ public class ClusterMaintenanceTrafficResilienceIT extends ClusterMaintNotificat
           exemptMoved++;
         } else if (slotMoved && sch == SchMode.OFF && isConnectionFailure(failure)) {
           exemptConnection++;
-        } else {
-          unexpected.add(failure);
-        }
+        } else if (sch == SchMode.OFF && failure.atNanos - convergedAtNanos <= 0
+            && isConnectionFailure(failure)) {
+              // a node that stays can stop answering while a shard fails over behind it
+              exemptStall++;
+            } else {
+              unexpected.add(failure);
+            }
     }
     log.info(
       "{} sch={}: maxAttempts(1) client {}; exempt: {} MOVED on moved slots, {} borrows from the"
-          + " destroyed pool of a departed node, {} connection failures on moved slots;"
-          + " unexpected: {}",
-      scenario, sch, metered.summary(), exemptMoved, exemptPool, exemptConnection, unexpected);
+          + " destroyed pool of a departed node, {} connection failures on moved slots,"
+          + " {} connection failures on unmoved slots before convergence; unexpected: {}",
+      scenario, sch, metered.summary(), exemptMoved, exemptPool, exemptConnection, exemptStall,
+      unexpected);
     observations.check("S5.2 failures without retries are ones the design accounts for",
       () -> assertTrue(unexpected.isEmpty(), unexpected.toString()));
     observations.assertAllPassed();

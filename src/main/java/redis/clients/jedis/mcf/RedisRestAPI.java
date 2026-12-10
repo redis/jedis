@@ -2,6 +2,8 @@ package redis.clients.jedis.mcf;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -252,14 +254,15 @@ class RedisRestAPI {
     }
 
     StringBuilder response = new StringBuilder();
-    byte[] buffer = new byte[1024];
-    int bytesRead;
+    // Decode the stream with a single decoder: a multi-byte character may straddle two reads.
+    try (Reader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
+      char[] buffer = new char[1024];
+      int charsRead;
 
-    while ((bytesRead = inputStream.read(buffer)) != -1) {
-      response.append(new String(buffer, 0, bytesRead, StandardCharsets.UTF_8));
+      while ((charsRead = reader.read(buffer)) != -1) {
+        response.append(buffer, 0, charsRead);
+      }
     }
-
-    inputStream.close();
     return response.toString();
   }
 

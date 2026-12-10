@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 
 import java.io.ByteArrayInputStream;
 import java.net.HttpURLConnection;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
@@ -312,4 +313,31 @@ public class RedisRestAPIUnitTest {
     assertNotNull(result);
     assertEquals("1", result.getUid()); // First match wins
   }
+
+  @Test
+  void readResponse_keepsMultiByteCharacterSplitAcrossReadBoundary() throws Exception {
+    // readResponse() reads the body in 1024-byte chunks; place the two UTF-8 bytes of 'e'
+    // with an acute accent either side of the first boundary.
+    String head = "[{\"uid\":\"1\",\"endpoints\":[{\"dns_name\":\"redis-caf";
+    String dnsName = "redis-caf\u00e9.example.com";
+    String tail = "\u00e9.example.com\",\"port\":6379}]}]";
+    StringBuilder body = new StringBuilder();
+    for (int i = head.length(); i < 1023; i++) {
+      body.append(' ');
+    }
+    body.append(head).append(tail);
+    byte[] raw = body.toString().getBytes(StandardCharsets.UTF_8);
+    assertEquals(0xC3, raw[1023] & 0xFF, "accented character must start on the chunk boundary");
+
+    HttpURLConnection conn = mock(HttpURLConnection.class);
+    when(conn.getInputStream()).thenReturn(new ByteArrayInputStream(raw));
+
+    String decoded = RedisRestAPI.readResponse(conn);
+    assertEquals(body.toString(), decoded);
+
+    List<RedisRestAPI.BdbInfo> bdbs = RedisRestAPI.parseBdbInfoFromResponse(decoded);
+    assertEquals(dnsName, bdbs.get(0).getEndpoints().get(0).getDnsName());
+    assertNotNull(RedisRestAPI.BdbInfo.findMatchingBdb(bdbs, dnsName));
+  }
+
 }

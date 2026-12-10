@@ -678,6 +678,7 @@
 						<include>src/test/java/com/redis/test/fi/*.java</include>
 						<include>**/*MaintNotifications*.java</include>
 						<include>**/TrafficRunner.java</include>
+						<include>**/PubSubRunner*.java</include>
 						<include>**/*TestSupport.java</include>
 						<include>**/SocketAddress*.java</include>
 						<include>**/sch/*.java</include>

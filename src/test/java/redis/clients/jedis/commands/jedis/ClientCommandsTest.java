@@ -35,6 +35,7 @@ import redis.clients.jedis.args.UnblockType;
 import redis.clients.jedis.exceptions.JedisConnectionException;
 import redis.clients.jedis.params.ClientKillParams;
 import redis.clients.jedis.resps.TrackingInfo;
+import redis.clients.jedis.util.SafeEncoder;
 import redis.clients.jedis.util.TestEnvUtil;
 
 @ParameterizedClass
@@ -325,6 +326,21 @@ public class ClientCommandsTest extends JedisCommandsTestBase {
       assertEquals(1, client.clientList(ClientType.REPLICA).split("\\n").length);
     }
     assertEquals(1, client.clientList(ClientType.PUBSUB).split("\\n").length);
+  }
+
+  @Test
+  public void listBinaryWithType() {
+    assertTrue(
+      SafeEncoder.encode(client.clientListBinary(ClientType.NORMAL)).split("\\n").length > 1);
+    assertEquals(0, client.clientListBinary(ClientType.MASTER).length);
+    assertEquals(1,
+      SafeEncoder.encode(client.clientListBinary(ClientType.SLAVE)).split("\\n").length);
+    if (!TestEnvUtil.getTestEnvProvider().equals(TestEnvUtil.ENV_REDIS_ENTERPRISE)) {
+      assertEquals(1,
+        SafeEncoder.encode(client.clientListBinary(ClientType.REPLICA)).split("\\n").length);
+    }
+    assertEquals(1,
+      SafeEncoder.encode(client.clientListBinary(ClientType.PUBSUB)).split("\\n").length);
   }
 
   @Test

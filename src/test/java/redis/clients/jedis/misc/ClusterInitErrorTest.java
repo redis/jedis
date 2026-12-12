@@ -46,4 +46,16 @@ public class ClusterInitErrorTest {
       assertThrows(JedisClusterOperationException.class, () -> cluster.get("foo"));
     }
   }
+
+  @Test
+  public void initNoErrorBroadcastCommand() {
+    System.setProperty(INIT_NO_ERROR_PROPERTY, "");
+    EndpointConfig endpoint = Endpoints.getRedisEndpoint("standalone0");
+    try (RedisClusterClient cluster = RedisClusterClient.builder()
+        .nodes(Collections.singleton(endpoint.getHostAndPort()))
+        .clientConfig(endpoint.getClientConfigBuilder().build())
+        .build()) {
+      assertThrows(JedisClusterOperationException.class, () -> cluster.flushAll());
+    }
+  }
 }

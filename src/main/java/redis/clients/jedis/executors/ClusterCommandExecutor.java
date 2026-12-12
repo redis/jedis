@@ -104,11 +104,18 @@ public class ClusterCommandExecutor implements CommandExecutor {
    * @param primaryOnly if true, broadcast only to primary nodes; if false, broadcast to all nodes
    *        including replicas
    * @return the reply from the command
+   * @throws JedisClusterOperationException if no cluster node is known to broadcast to
    * @throws JedisBroadcastException if error handling criteria based on response policy are not met
    */
   public final <T> T broadcastCommand(CommandObject<T> commandObject, boolean primaryOnly) {
     Map<String, ConnectionPool> connectionMap = primaryOnly ? provider.getPrimaryNodesConnectionMap()
         : provider.getConnectionMap();
+
+    // With no known node the loop below never runs and the aggregator reports neither error nor
+    // reply, which would pass an unexecuted broadcast off as a success.
+    if (connectionMap.isEmpty()) {
+      throw new JedisClusterOperationException("No cluster nodes available.");
+    }
 
     // Get the response policy for aggregation
     CommandFlagsRegistry.ResponsePolicy responsePolicy = flags.getResponsePolicy(commandObject

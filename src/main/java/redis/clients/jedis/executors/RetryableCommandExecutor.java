@@ -13,6 +13,7 @@ import redis.clients.jedis.exceptions.JedisConnectionException;
 import redis.clients.jedis.exceptions.JedisException;
 import redis.clients.jedis.util.IOUtils;
 import redis.clients.jedis.providers.ConnectionProvider;
+import redis.clients.jedis.providers.ManagedConnectionProvider;
 import redis.clients.jedis.util.JedisAsserts;
 
 public class RetryableCommandExecutor implements CommandExecutor {
@@ -64,7 +65,13 @@ public class RetryableCommandExecutor implements CommandExecutor {
         }
       } finally {
         if (connection != null) {
-          connection.close();
+          if (provider instanceof ManagedConnectionProvider) {
+            if (connection.isBroken()) {
+              IOUtils.closeQuietly(connection);
+            }
+          } else {
+            connection.close();
+          }
         }
       }
       if (Instant.now().isAfter(deadline)) {

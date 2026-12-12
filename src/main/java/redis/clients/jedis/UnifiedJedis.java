@@ -129,9 +129,18 @@ public class UnifiedJedis implements JedisCommands, JedisBinaryCommands,
     // construction semantics.
     RedisProtocol resolvedProtocol = protocol;
     if (resolvedProtocol == null && provider != null) {
-      try (Connection conn = provider.getConnection()) {
-        if (conn != null) {
-          resolvedProtocol = conn.getRedisProtocol();
+      try {
+        if (provider instanceof ManagedConnectionProvider) {
+          Connection conn = provider.getConnection();
+          if (conn != null) {
+            resolvedProtocol = conn.getRedisProtocol();
+          }
+        } else {
+          try (Connection conn = provider.getConnection()) {
+            if (conn != null) {
+              resolvedProtocol = conn.getRedisProtocol();
+            }
+          }
         }
       } catch (JedisException ignored) {
       }
@@ -6508,7 +6517,8 @@ public class UnifiedJedis implements JedisCommands, JedisBinaryCommands,
     } else if (provider instanceof MultiDbConnectionProvider) {
       return new MultiDbPipeline((MultiDbConnectionProvider) provider, commandObjects);
     } else {
-      return new Pipeline(provider.getConnection(), true, commandObjects);
+      return new Pipeline(provider.getConnection(), !(provider instanceof ManagedConnectionProvider),
+          commandObjects);
     }
   }
 
@@ -6529,7 +6539,8 @@ public class UnifiedJedis implements JedisCommands, JedisBinaryCommands,
     } else if (provider instanceof MultiDbConnectionProvider) {
       return new MultiDbTransaction((MultiDbConnectionProvider) provider, doMulti, commandObjects);
     } else {
-      return new Transaction(provider.getConnection(), doMulti, true, commandObjects);
+      return new Transaction(provider.getConnection(), doMulti,
+          !(provider instanceof ManagedConnectionProvider), commandObjects);
     }
   }
 

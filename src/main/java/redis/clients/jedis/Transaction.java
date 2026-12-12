@@ -145,7 +145,7 @@ public class Transaction extends AbstractTransaction {
     try {
       clear();
     } finally {
-      if (closeConnection) {
+      if (closeConnection || connection.isBroken()) {
         connection.close();
       }
     }

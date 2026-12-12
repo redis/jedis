@@ -82,4 +82,14 @@ class PipelineSyncFailureTest {
     assertSame(error, assertThrows(JedisException.class, reply::get).getCause());
     assertFalse(pipeline.hasPipelinedResponse());
   }
+
+  @Test
+  void closeDisconnectsBrokenConnectionOwnedByCaller() {
+    when(connection.isBroken()).thenReturn(true);
+    Pipeline pipeline = new Pipeline(connection);
+    pipeline.set("foo", "bar");
+
+    assertSame(failure, assertThrows(JedisConnectionException.class, pipeline::close));
+    verify(connection).close();
+  }
 }

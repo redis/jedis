@@ -260,7 +260,8 @@ public interface ConnectionProvider extends AutoCloseable {
 **Characteristics:**
 - Single managed connection
 - No pooling
-- Connection set externally
+- Connection set externally and retained across commands, pipelines, and transactions
+- Client shutdown does not close the externally managed connection
 - **Use Case:** supplying an externally managed `Connection` to `UnifiedJedis`
   (advanced/custom wiring). Note: `Pipeline` and `Transaction` receive their
   `Connection` directly, without a provider.

@@ -90,7 +90,7 @@ public class Pipeline extends AbstractPipeline implements DatabasePipelineComman
     try {
       sync();
     } finally {
-      if (closeConnection) {
+      if (closeConnection || connection.isBroken()) {
         IOUtils.closeQuietly(connection);
       }
     }

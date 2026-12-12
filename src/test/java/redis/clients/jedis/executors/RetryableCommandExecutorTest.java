@@ -15,6 +15,7 @@ import redis.clients.jedis.Connection;
 import redis.clients.jedis.exceptions.JedisConnectionException;
 import redis.clients.jedis.exceptions.JedisException;
 import redis.clients.jedis.providers.ConnectionProvider;
+import redis.clients.jedis.providers.ManagedConnectionProvider;
 
 @ExtendWith(MockitoExtension.class)
 public class RetryableCommandExecutorTest {
@@ -69,6 +70,35 @@ public class RetryableCommandExecutorTest {
     assertDoesNotThrow(() -> new RetryableCommandExecutor(mockProvider, 1, Duration.ofSeconds(1)));
     assertDoesNotThrow(() -> new RetryableCommandExecutor(mockProvider, 3, Duration.ZERO));
     assertDoesNotThrow(() -> new RetryableCommandExecutor(mockProvider, 10, Duration.ofMinutes(5)));
+  }
+
+  @Test
+  public void testManagedConnectionIsNotClosed() {
+    ManagedConnectionProvider managedProvider = new ManagedConnectionProvider();
+    managedProvider.setConnection(mockConnection);
+    when(mockConnection.executeCommand(mockCommandObject)).thenReturn("success");
+
+    RetryableCommandExecutor executor = new RetryableCommandExecutor(managedProvider, 1,
+        Duration.ofSeconds(1));
+
+    assertEquals("success", executor.executeCommand(mockCommandObject));
+    verify(mockConnection, never()).close();
+  }
+
+  @Test
+  public void testBrokenManagedConnectionIsClosedBeforeRetry() {
+    ManagedConnectionProvider managedProvider = new ManagedConnectionProvider();
+    managedProvider.setConnection(mockConnection);
+    when(mockConnection.executeCommand(mockCommandObject))
+        .thenThrow(new JedisConnectionException("Read timed out"))
+        .thenReturn("success");
+    when(mockConnection.isBroken()).thenReturn(true, false);
+
+    RetryableCommandExecutor executor = new RetryableCommandExecutor(managedProvider, 2,
+        Duration.ofSeconds(1));
+
+    assertEquals("success", executor.executeCommand(mockCommandObject));
+    verify(mockConnection).close();
   }
   
   @Test

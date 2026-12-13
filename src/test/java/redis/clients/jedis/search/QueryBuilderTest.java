@@ -97,6 +97,13 @@ public class QueryBuilderTest {
   }
 
   @Test
+  public void testStringValueOverloads() {
+    assertEquals("@name:(mark|dvir)", union("name", "mark", "dvir").toString());
+    assertEquals("-@name:(mark dvir)", disjunct("name", "mark", "dvir").toString());
+    assertEquals("-@name:(mark|dvir)", disjunctUnion("name", "mark", "dvir").toString());
+  }
+
+  @Test
   public void testOptional() {
     Node n = optional("name", tags("foo", "bar"));
     assertEquals("~@name:{foo | bar}", n.toString());

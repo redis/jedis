@@ -422,7 +422,7 @@ public final class Protocol {
     ARGS, RANK, NOW, VERSION, ADDR, SKIPME, USER, LADDR, FIELDS,
     CHANNELS, NUMPAT, NUMSUB, SHARDCHANNELS, SHARDNUMSUB, NOVALUES, MAXAGE, FXX, FNX,
     // Vector set keywords
-    REDUCE, CAS, NOQUANT, Q8, BIN, EF, SETATTR, M, VALUES, FP32, ELE, FILTER, FILTER_EF, TRUTH, NOTHREAD, RAW, EPSILON, WITHATTRIBS,
+    REDUCE, CAS, NOQUANT, Q8, BIN, EF, SETATTR, M, VALUES, FP32, ELE, FILTER, FILTER_EF("FILTER-EF"), TRUTH, NOTHREAD, RAW, EPSILON, WITHATTRIBS,
     // Hotkeys keywords
     METRICS, SAMPLE, SLOTS, START, STOP, CPU, NET,
     // Array keywords
@@ -448,6 +448,10 @@ public final class Protocol {
 
     private Keyword() {
       raw = SafeEncoder.encode(name());
+    }
+
+    private Keyword(String str) {
+      raw = SafeEncoder.encode(str);
     }
 
     @Override

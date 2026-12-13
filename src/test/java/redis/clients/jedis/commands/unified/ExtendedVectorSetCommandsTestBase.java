@@ -233,6 +233,19 @@ public abstract class ExtendedVectorSetCommandsTestBase extends UnifiedJedisComm
 
   @Test
   @SinceRedisVersion("8.0.0")
+  public void testFilteredVectorSimilaritySearchWithFilterEf() {
+    jedis.vsetattr(POINTS_KEY, "pt:A", "{\"size\":\"large\",\"price\":18.99}");
+    jedis.vsetattr(POINTS_KEY, "pt:B", "{\"size\":\"large\",\"price\":35.99}");
+    jedis.vsetattr(POINTS_KEY, "pt:C", "{\"size\":\"large\",\"price\":25.99}");
+
+    VSimParams params = new VSimParams().filter(".size == \"large\" && .price > 20.00")
+        .filterEf(500);
+    List<String> similar = jedis.vsimByElement(POINTS_KEY, "pt:A", params);
+    assertEquals(Arrays.asList("pt:C", "pt:B"), similar);
+  }
+
+  @Test
+  @SinceRedisVersion("8.0.0")
   public void testQuantizationTypes() {
     // Test Q8 quantization
     VAddParams q8Params = new VAddParams().q8();

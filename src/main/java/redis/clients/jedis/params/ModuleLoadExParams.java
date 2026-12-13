@@ -16,7 +16,7 @@ public class ModuleLoadExParams implements IParams {
   public ModuleLoadExParams() {
   }
 
-  public ModuleLoadExParams moduleLoadexParams() {
+  public static ModuleLoadExParams moduleLoadexParams() {
     return new ModuleLoadExParams();
   }
 

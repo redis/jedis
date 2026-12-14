@@ -5,7 +5,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
@@ -311,5 +315,21 @@ public class RedisRestAPIUnitTest {
     RedisRestAPI.BdbInfo result = RedisRestAPI.BdbInfo.findMatchingBdb(bdbs, "10.0.1.100");
     assertNotNull(result);
     assertEquals("1", result.getUid()); // First match wins
+  }
+
+  @Test
+  void readResponse_decodesUtf8SplitAcrossReads() throws Exception {
+    String body = "{\"name\":\"caf\u00e9\"}";
+    InputStream oneBytePerRead = new FilterInputStream(
+        new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))) {
+      @Override
+      public int read(byte[] b, int off, int len) throws IOException {
+        return super.read(b, off, Math.min(len, 1));
+      }
+    };
+    HttpURLConnection conn = mock(HttpURLConnection.class);
+    when(conn.getInputStream()).thenReturn(oneBytePerRead);
+
+    assertEquals(body, RedisRestAPI.readResponse(conn));
   }
 }

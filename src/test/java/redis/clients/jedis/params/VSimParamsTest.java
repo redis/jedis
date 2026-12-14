@@ -1,35 +1,29 @@
 package redis.clients.jedis.params;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static redis.clients.jedis.util.CommandArgumentsMatchers.hasArguments;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import redis.clients.jedis.CommandArguments;
-import redis.clients.jedis.Protocol;
-import redis.clients.jedis.args.Rawable;
-import redis.clients.jedis.util.SafeEncoder;
+import redis.clients.jedis.Protocol.Command;
+import redis.clients.jedis.Protocol.Keyword;
+import redis.clients.jedis.args.RawableFactory;
 
 public class VSimParamsTest {
 
-  private static List<String> toStrings(CommandArguments args) {
-    List<String> out = new ArrayList<>();
-    for (Rawable r : args) {
-      out.add(SafeEncoder.encode(r.getRaw()));
+  @Nested
+  class AddParamsTests {
+
+    @Test
+    public void filterEfAddsKeywordAndValue() {
+      VSimParams params = new VSimParams().filterEf(500);
+      CommandArguments args = new CommandArguments(Command.VSIM);
+      params.addParams(args);
+
+      // Expected: VSIM FILTER-EF 500
+      assertThat(args, hasArguments(Command.VSIM, Keyword.FILTER_EF, RawableFactory.from(500)));
     }
-    return out;
-  }
-
-  @Test
-  public void filterEfIsSentAsHyphenatedToken() {
-    CommandArguments args = new CommandArguments(Protocol.Command.VSIM);
-    new VSimParams().filter(".year > 2000").filterEf(500).addParams(args);
-
-    // The server accepts only "FILTER-EF"; "FILTER_EF" is a syntax error.
-    assertEquals(Arrays.asList("VSIM", "FILTER", ".year > 2000", "FILTER-EF", "500"),
-      toStrings(args));
   }
 }

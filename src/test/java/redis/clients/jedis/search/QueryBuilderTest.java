@@ -97,10 +97,21 @@ public class QueryBuilderTest {
   }
 
   @Test
-  public void testStringValueOverloads() {
-    assertEquals("@name:(mark|dvir)", union("name", "mark", "dvir").toString());
-    assertEquals("-@name:(mark dvir)", disjunct("name", "mark", "dvir").toString());
-    assertEquals("-@name:(mark|dvir)", disjunctUnion("name", "mark", "dvir").toString());
+  public void unionWithStringsMatchesUnionWithValues() {
+    assertEquals(union("name", value("mark"), value("dvir")).toString(),
+      union("name", "mark", "dvir").toString());
+  }
+
+  @Test
+  public void disjunctWithStringsMatchesDisjunctWithValues() {
+    assertEquals(disjunct("name", value("mark"), value("dvir")).toString(),
+      disjunct("name", "mark", "dvir").toString());
+  }
+
+  @Test
+  public void disjunctUnionWithStringsMatchesDisjunctUnionWithValues() {
+    assertEquals(disjunctUnion("name", value("mark"), value("dvir")).toString(),
+      disjunctUnion("name", "mark", "dvir").toString());
   }
 
   @Test

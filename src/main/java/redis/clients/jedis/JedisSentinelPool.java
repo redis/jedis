@@ -395,7 +395,8 @@ public class JedisSentinelPool extends Pool<Jedis> {
 
               String[] switchMasterMsg = message.split(" ");
 
-              if (switchMasterMsg.length > 3) {
+              // <master-name> <old-ip> <old-port> <new-ip> <new-port>
+              if (switchMasterMsg.length > 4) {
 
                 if (masterName.equals(switchMasterMsg[0])) {
                   initMaster(toHostAndPort(Arrays.asList(switchMasterMsg[3], switchMasterMsg[4])));

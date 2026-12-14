@@ -4697,7 +4697,7 @@ public class Jedis implements ServerCommands, DatabaseCommands, JedisCommands, J
   @Override
   public byte[] clientListBinary(ClientType type) {
     checkIsInMultiOrPipeline();
-    connection.sendCommand(CLIENT, LIST.getRaw(), type.getRaw());
+    connection.sendCommand(CLIENT, LIST.getRaw(), Keyword.TYPE.getRaw(), type.getRaw());
     return connection.getBinaryBulkReply();
   }
 

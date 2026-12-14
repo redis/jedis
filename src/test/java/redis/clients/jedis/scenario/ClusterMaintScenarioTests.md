@@ -15,10 +15,10 @@ to the mock cases (`C2`, `C4`, `F2`, ...) of the mock plan where a scenario case
 | [S2](#s2-relaxed-timeouts) | Relaxed timeouts, client-wide | [`ClusterMaintNotificationsIT`](ClusterMaintNotificationsIT.java) (S2.1, S2.2); [`ClusterMaintNotificationsTimeoutIT`](ClusterMaintNotificationsTimeoutIT.java) (S2.3, S2.4) |
 | [S3](#s3-slot-map-and-pools) | Slot map and pools follow the deltas | [`ClusterMaintNotificationsIT`](ClusterMaintNotificationsIT.java) (S3.1 to S3.5); [`ClusterMaintNotificationsFeatureInteractionIT`](ClusterMaintNotificationsFeatureInteractionIT.java) (S3.6 to S3.8) |
 | [S4](#s4-connections-opened-during-a-window) | Connections opened during a window | [`ClusterMaintNotificationsTimeoutIT`](ClusterMaintNotificationsTimeoutIT.java) |
-| [S5](#s5-traffic-continuity) | Traffic continuity, black box | [`ClusterMaintenanceTrafficResilienceIT`](ClusterMaintenanceTrafficResilienceIT.java) |
+| [S5](#s5-traffic-continuity) | Traffic continuity, black box, notifications on and off | [`ClusterMaintenanceTrafficResilienceIT`](ClusterMaintenanceTrafficResilienceIT.java) |
 | [S6](#s6-tls) | TLS | [`ClusterMaintNotificationsTlsIT`](ClusterMaintNotificationsTlsIT.java) |
 | [S8](#s8-configuration-and-handshake) | Configuration and handshake | [`ClusterMaintNotificationsConfigIT`](ClusterMaintNotificationsConfigIT.java) |
-| [S9](#s9-pubsub) | Sharded pub/sub across a migration | not run against RE (see the section); mock G1 only |
+| [S9](#s9-pubsub) | Pub/sub and sharded pub/sub across a migration, notifications on and off | [`ClusterPubSubAcrossMigrationIT`](ClusterPubSubAcrossMigrationIT.java) |
 | [S10](#s10-lifecycle) | Lifecycle | [`ClusterMaintNotificationsIT`](ClusterMaintNotificationsIT.java) |
 | [E1](#e1-replica-exposure-environment-check) | Replica exposure (environment check) | [`ClusterReplicaExposureIT`](ClusterReplicaExposureIT.java) |
 
@@ -56,6 +56,23 @@ than being skipped on a guess.
 | 6 | `remove` | `reshard` (ASM) | `external/hostname+asm` | -1 | Scale-in cascade with pool destruction under repeated windows |
 
 `maintenance_mode` and `internal` variants are not run.
+
+### Workload rows
+
+The workload tests (S5, S9) run one row per matrix effect, each under both `SchMode`s (`OFF`:
+maintenance notifications `DISABLED`; `ON`: the stock `AUTO`). The rows are
+`ClusterMaintNotificationsScenarioBase.workloadRows()`; none needs ASM, so all four effects run on
+every server.
+
+| Effect | Trigger | Variant | S5 regular | S9.1 pub/sub | S9.2 sharded pub/sub |
+|---|---|---|---|---|---|
+| `remove-add` | `migrate` | `external/hostname` | yes | yes | yes |
+| `remove` | `failover` | `external/ip` | yes | yes | yes |
+| `add` | `migrate` | `external/ip` | yes | yes | yes |
+| `slot-shuffle` | `failover` | `external/ip` | yes | no (not tied to a slot) | yes |
+
+`-Dsch.allTriggers=true` adds `remove-add` / `failover`, `slot-shuffle` / `migrate` and the two
+`reshard` (ASM) rows.
 
 ## Test cases
 
@@ -103,9 +120,9 @@ asserted where a client requirement rests on it.
 
 | Id | Expected | Where |
 |---|---|---|
-| S5.1 | A stock `RedisClusterClient` (RESP3, AUTO mode, default retries) with worker threads doing `SET` / `GET` on one key per shard (see [Fixture](#fixture)) across the effect sees zero command errors and every `GET` returns what the preceding `SET` wrote (a stale or null read is a failure); every key written exists afterwards; no worker left in flight. Rows: `remove-add` / `migrate`, `slot-shuffle` / `failover`, `remove` / `reshard`. | `ClusterMaintenanceTrafficResilienceIT.trafficContinues` |
-| S5.2 | The same traffic through a `maxAttempts(1)` client on the same database: what an application without retries sees. Every failure is classified by the key's slot (moved or not, from the owner map before and after the effect), by whether the slot's owner before the effect is still a node afterwards, and by its cause. Two kinds are accepted and only counted: a borrow from the destroyed pool of a departed node for a key in a moved slot (all rows), and a `MOVED` for a key in a moved slot on ASM rows (the shard answers the redirect itself at the switch instant). Any other failure fails the row: timeouts, connections cut by the server, `MOVED` on unmoved slots or on non-ASM rows, destroyed-pool borrows on unmoved slots. | same method |
-| S5.3 | Negative control (opt-in `-Dsch.negativeControl=true`): traffic with notifications disabled and `maxAttempts(1)` across `remove-add` / `migrate` is expected to see failures, showing what the notifications bought. | `ClusterMaintenanceTrafficResilienceIT.trafficDisruptedWithoutMaintenance` |
+| S5.1 | Notifications ON. A `RedisClusterClient` with default retries and worker threads doing `SET` / `GET` on one key per shard (see [Fixture](#fixture)) across the effect sees zero command errors and every `GET` returns what the preceding `SET` wrote (a stale or null read is a failure); every key written exists afterwards; no worker left in flight; the client's slot owners and node set equal the server's, and the node count changed by the effect's endpoint delta. | `ClusterMaintenanceTrafficResilienceIT.trafficContinues`, `sch=ON` |
+| S5.2 | The same traffic through a `maxAttempts(1)` client on the same database and in the same mode: what an application without retries sees. Every failure is classified by the key's slot (moved or not, from the owner map before and after the effect), by whether the slot's owner before the effect is still a node afterwards, and by its cause. Accepted and only counted: a borrow from the destroyed pool of a departed node; a `MOVED` for a key in a moved slot on ASM rows (the shard answers the redirect itself at the switch instant) and on every row with notifications OFF; a failed connection for a key in a moved slot with notifications OFF; a failed connection for a key in an unmoved slot with notifications OFF, as long as it happens before the client's topology matches the server's (a node that stays can stop answering for longer than the socket timeout while a shard fails over; seen on Redis Enterprise 8.0.16). Any other failure fails the row. | same method |
+| S5.3 | Notifications OFF. The same traffic and data checks as S5.1; the client must follow the move through `MOVED` handling alone (same topology checks). No command may fail once the client's topology matches the server's. A failure while the effect runs must be of a kind `toleratedWithoutNotifications` names; none is, until a Redis Enterprise observation shows one cannot be avoided. Replaces the former opt-in negative control. | `ClusterMaintenanceTrafficResilienceIT.trafficContinues`, `sch=OFF` |
 
 ### S6. TLS
 
@@ -127,7 +144,12 @@ asserted where a client requirement rests on it.
 
 | Id | Expected | Where |
 |---|---|---|
-| S9.1 | Sharded pub/sub across a migration. **Not run against RE.** The DMC serves pub/sub on dedicated connections and closes the one whose channel's shard moved (observed 2026-10-20 to 10-22: `SMIGRATING` recorded, no `SMIGRATED`, `Unexpected end of stream`), and the harness has no resubscription to observe; Jedis has none for application pub/sub. Mock G1 pins the client side. | mock `ClusterMaintenancePubSubMockTest` G1 |
+| S9.1 | Classic pub/sub. One subscriber on a connection to each node and one through `client.subscribe`; the verification client publishes numbered messages. No subscriber is expected to stay untouched: the DMC also closes classic pub/sub connections on nodes that keep their shards, once or twice per effect (observed 2026-12-03 on RE 8.0.22, every row, both modes). A subscription that ends does so on a closed connection (`JedisConnectionException`), never by hanging; a new `client.subscribe` on the same client is confirmed within 30 s; messages are missed only while not subscribed (at most one gap per ended subscription) and none arrives out of order. Every subscriber receives messages published after the effect within 60 s. | `ClusterPubSubAcrossMigrationIT.pubSubRecovers` |
+| S9.2 | Sharded pub/sub. One `ssubscribe` per shard on a channel in that shard's range; the verification client `spublish`es numbered messages. A subscriber whose slot did not move is never interrupted. For a moved slot the DMC closes the pub/sub connection (observed 2026-10-20 to 10-22: `SMIGRATING` recorded, no `SMIGRATED`, `Unexpected end of stream`); the same recovery checks as S9.1 apply. With notifications ON the client afterwards routes the channel's slot to the server's owner; with them OFF nothing tells a client that sends no commands that the slot moved, so a stale route is only logged. At the end of a run each subscriber is asked to unsubscribe; one still reading 3 s later has its connection closed and is logged, and only a thread that survives the close fails "did not hang". **Observed (2026-12-03, RE 8.0.22), reported not asserted:** on `add` / `migrate` (both modes) and `slot-shuffle` / `failover` (OFF) the re-subscribe went to the node the subscription was on before the effect, which still exists; it was accepted and delivered messages, but the final `SUNSUBSCRIBE` on that connection was never answered. Jedis reads with no timeout while subscribed, so an application that stops such a subscriber with `sunsubscribe()` alone blocks forever; go-redis and redis-py end a subscription by closing the connection and do not wait for that reply. Cause not confirmed with a standalone probe. `ssubscribe` goes to the owner the client knows and follows no redirect, so the harness refreshes the topology after a failed re-subscribe, as an application must; the number of refreshes is logged per run, not asserted. Mock G1 pins the inline consumption of pushes on a subscribed connection. | `ClusterPubSubAcrossMigrationIT.shardedPubSubRecovers` |
+
+Jedis has no re-subscription for application pub/sub: [`PubSubRunner`](PubSubRunner.java) opens the
+new subscription the way an application would and records how each one ended.
+[`PubSubRunnerTest`](PubSubRunnerTest.java) checks that accounting without Redis.
 
 ### S10. Lifecycle
 

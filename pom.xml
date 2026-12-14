@@ -608,6 +608,7 @@
 						<include>**/*JedisClientConfig*.java</include>
 
 						<include>**/resps/LibraryInfoTest.java</include>
+						<include>**/resps/AccessControlLogEntryTest.java</include>
 						<include>**/*Matchers.java</include>
 						<include>**/*TestUtil.java</include>
 						<include>**/executors/aggregators/*.java</include>
@@ -677,6 +678,7 @@
 						<include>src/test/java/com/redis/test/fi/*.java</include>
 						<include>**/*MaintNotifications*.java</include>
 						<include>**/TrafficRunner.java</include>
+						<include>**/PubSubRunner*.java</include>
 						<include>**/*TestSupport.java</include>
 						<include>**/SocketAddress*.java</include>
 						<include>**/sch/*.java</include>
@@ -845,7 +847,7 @@
 					<plugin>
 						<groupId>org.codehaus.mojo</groupId>
 						<artifactId>build-helper-maven-plugin</artifactId>
-						<version>3.8.0</version>
+						<version>3.9.0</version>
 						<executions>
 							<execution>
 								<id>add-jmh-source</id>
@@ -864,7 +866,7 @@
 					<plugin>
 						<groupId>org.codehaus.mojo</groupId>
 						<artifactId>exec-maven-plugin</artifactId>
-						<version>3.7.0</version>
+						<version>3.8.0</version>
 						<executions>
 							<execution>
 								<id>run-benchmarks</id>

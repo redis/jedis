@@ -67,6 +67,9 @@ public class TSRangeParams implements IParams {
   }
 
   public TSRangeParams filterByTS(long... timestamps) {
+    if (timestamps != null && timestamps.length == 0) {
+      throw new IllegalArgumentException("FILTER_BY_TS requires at least one timestamp");
+    }
     this.filterByTimestamps = timestamps;
     return this;
   }

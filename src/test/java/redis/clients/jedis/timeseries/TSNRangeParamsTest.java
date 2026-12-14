@@ -10,6 +10,7 @@ import static redis.clients.jedis.timeseries.TimeSeriesProtocol.PLUS;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.AGGREGATION;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.COUNT;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.EMPTY;
+import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.FILTER_BY_TS;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.LATEST;
 import static redis.clients.jedis.util.CommandArgumentsMatchers.hasArgument;
 import static redis.clients.jedis.util.CommandArgumentsMatchers.hasArgumentCount;
@@ -30,6 +31,12 @@ public class TSNRangeParamsTest {
 
   @Nested
   class ValidationTests {
+
+    @Test
+    public void filterByTSEmptyThrows() {
+      assertThrows(IllegalArgumentException.class,
+        () -> TSNRangeParams.nrangeParams().filterByTS());
+    }
 
     @Test
     public void aggregatorsEmptyArrayThrows() {
@@ -185,6 +192,20 @@ public class TSNRangeParamsTest {
           RawableFactory.from(AggregationType.LAST.getRaw()), RawableFactory.from(1000L),
           redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.BUCKETTIMESTAMP,
           RawableFactory.from(PLUS), EMPTY));
+    }
+
+    @Test
+    public void filterByTSEmitsTimestamps() {
+      TSNRangeParams params = TSNRangeParams.nrangeParams().filterByTS(100L, 200L);
+      CommandArguments args = args();
+      params.addParams(args);
+
+      // Expected: TS.NRANGE - + FILTER_BY_TS 100 200
+      assertThat(args, hasArgumentCount(6));
+      assertThat(args,
+        hasArguments(TimeSeriesCommand.NRANGE, RawableFactory.from(MINUS),
+          RawableFactory.from(PLUS), FILTER_BY_TS, RawableFactory.from(100L),
+          RawableFactory.from(200L)));
     }
   }
 

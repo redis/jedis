@@ -9,6 +9,7 @@ import static redis.clients.jedis.JedisClusterInfoCache.getNodeKey;
 import static redis.clients.jedis.util.ClusterKeyRegistry.keyInRange;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -16,12 +17,14 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.redis.test.fi.Database;
 import com.redis.test.fi.Requirement;
@@ -36,6 +39,7 @@ import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.provider.Arguments;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -103,6 +107,10 @@ abstract class ClusterMaintNotificationsScenarioBase extends FaultInjectorScenar
   /** Node-set convergence after the stream drained (ASM scale effects trail the last push). */
   static final long CONVERGE_TIMEOUT_MS = 120_000;
   private static final long PUMP_INTERVAL_MS = 100;
+  /** Commands a traffic runner must complete without error before an effect is fired. */
+  private static final long BASELINE_COMMANDS = 200;
+  /** A workload keeps running this long after the client converged, then drains. */
+  static final long POST_EFFECT_TRAFFIC_MS = 20_000;
   /** While waiting for the opener: short enough to read it before its closer is buffered too. */
   private static final long FIRST_PUSH_POLL_MS = 10;
 
@@ -214,6 +222,51 @@ abstract class ClusterMaintNotificationsScenarioBase extends FaultInjectorScenar
   }
 
   // --- matrix rows ---
+
+  /** Smart Client Handoffs mode of the client under test, the second axis of the workload tests. */
+  enum SchMode {
+    /** Maintenance notifications off: the client relies on MOVED handling and reconnects alone. */
+    OFF(MaintenanceNotificationsConfig.DISABLED),
+    /** What a stock client has: AUTO, which activates against Redis Enterprise over RESP3. */
+    ON(MaintenanceNotificationsConfig.builder().build());
+
+    private final MaintenanceNotificationsConfig config;
+
+    SchMode(MaintenanceNotificationsConfig config) {
+      this.config = config;
+    }
+
+    MaintenanceNotificationsConfig config() {
+      return config;
+    }
+  }
+
+  /**
+   * One row per matrix effect for the workload tests, each on a trigger every server offers (no
+   * ASM), so the four effects run below {@link #ASM_MIN_REDIS_VERSION} too. With
+   * {@code -Dsch.allTriggers=true} the other triggers follow; their ASM rows are skipped by
+   * {@link #assumeOffered} where the server cannot run them.
+   */
+  static List<ScenarioKey> workloadRows() {
+    List<ScenarioKey> rows = new ArrayList<>();
+    rows.add(ScenarioKey.of(SlotMigrateEffect.REMOVE_ADD, "migrate", "external/hostname"));
+    rows.add(ScenarioKey.of(SlotMigrateEffect.REMOVE, "failover", "external/ip"));
+    rows.add(ScenarioKey.of(SlotMigrateEffect.ADD, "migrate", "external/ip"));
+    rows.add(ScenarioKey.of(SlotMigrateEffect.SLOT_SHUFFLE, "failover", "external/ip"));
+    if (Boolean.getBoolean("sch.allTriggers")) {
+      rows.add(ScenarioKey.of(SlotMigrateEffect.REMOVE_ADD, "failover", "external/ip"));
+      rows.add(ScenarioKey.of(SlotMigrateEffect.SLOT_SHUFFLE, "migrate", "external/ip"));
+      rows.add(ScenarioKey.of(SlotMigrateEffect.ADD, "reshard", "external/ip+asm"));
+      rows.add(ScenarioKey.of(SlotMigrateEffect.REMOVE, "reshard", "external/hostname+asm"));
+    }
+    return rows;
+  }
+
+  /** Every row of {@code rows} under each {@link SchMode}: the arguments of a workload test. */
+  static Stream<Arguments> bySchMode(List<ScenarioKey> rows) {
+    return rows.stream()
+        .flatMap(row -> Arrays.stream(SchMode.values()).map(mode -> Arguments.of(row, mode)));
+  }
 
   /**
    * First line of a test on a matrix row: resolves the key into the FI's scenario. A row whose
@@ -701,6 +754,86 @@ abstract class ClusterMaintNotificationsScenarioBase extends FaultInjectorScenar
       observeAll();
       sleepQuietly(PUMP_INTERVAL_MS);
     }
+  }
+
+  /**
+   * Waits until {@code observed} agrees with the server on which node owns every slot, and returns
+   * the server's owner table. Unlike {@link #awaitEffectSettled} it needs no pinned connections
+   * reading pushes, so it also serves a client with notifications off, whose view only moves when a
+   * command of its own is redirected: the caller must keep traffic or a subscription going. The FI
+   * action must already be over.
+   */
+  HostAndPort[] awaitTopologyConverged(RedisClusterClient observed) {
+    if (verification == null) {
+      openVerificationClient(database);
+    }
+    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CONVERGE_TIMEOUT_MS);
+    while (true) {
+      verification.refreshClusterTopology();
+      HostAndPort[] server = ownersBySlot(verification);
+      int stale = staleSlots(ownersBySlot(observed), server);
+      if (stale == 0 && nodeKeys(observed).equals(nodeKeys(verification))) {
+        return server;
+      }
+      if (System.nanoTime() >= deadline) {
+        fail("the client's topology did not converge to the server's within " + CONVERGE_TIMEOUT_MS
+            + " ms: " + stale + " slots routed elsewhere; client nodes " + nodeKeys(observed)
+            + ", server nodes " + nodeKeys(verification));
+      }
+      sleepQuietly(PUMP_INTERVAL_MS);
+    }
+  }
+
+  /**
+   * Starts the runners, checks the {@code primary} runner's baseline is error-free, runs the effect
+   * to completion while traffic keeps flowing, waits for {@code observed} to route like the server,
+   * keeps traffic flowing through the post-effect tail, then stops and drains every runner so every
+   * submitted command reached a terminal state. The {@code observers} only run alongside and gate
+   * nothing here. Returns the {@link System#nanoTime()} at which the topology had converged.
+   */
+  long runAcrossEffect(Scenario scenario, RedisClusterClient observed, TrafficRunner primary,
+      TrafficRunner... observers) {
+    List<TrafficRunner> runners = new ArrayList<>();
+    runners.add(primary);
+    runners.addAll(Arrays.asList(observers));
+    for (TrafficRunner runner : runners) {
+      runner.start();
+    }
+    long convergedAtNanos;
+    try {
+      primary.awaitSubmitted(BASELINE_COMMANDS);
+      assertTrue(primary.errorCount() == 0, "errors before the effect: " + primary.summary());
+
+      long submittedBefore = primary.submittedCount();
+      faultInjector.triggerEffect(database, scenario);
+      long submittedAtCompletion = primary.submittedCount();
+      awaitTopologyConverged(observed);
+      convergedAtNanos = System.nanoTime();
+
+      sleepQuietly(POST_EFFECT_TRAFFIC_MS);
+      assertTrue(primary.submittedCount() > submittedAtCompletion,
+        "no traffic after the effect completed");
+      logger.info("{}: commands submitted before / at completion / final = {} / {} / {}", scenario,
+        submittedBefore, submittedAtCompletion, primary.submittedCount());
+    } finally {
+      for (TrafficRunner runner : runners) {
+        runner.stop();
+      }
+    }
+    for (TrafficRunner runner : runners) {
+      runner.awaitAllProcessed();
+    }
+    return convergedAtNanos;
+  }
+
+  private static int staleSlots(HostAndPort[] observed, HostAndPort[] server) {
+    int stale = 0;
+    for (int slot = 0; slot < server.length; slot++) {
+      if (!Objects.equals(observed[slot], server[slot])) {
+        stale++;
+      }
+    }
+    return stale;
   }
 
   /**

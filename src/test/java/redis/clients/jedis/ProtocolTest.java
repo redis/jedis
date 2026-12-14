@@ -39,6 +39,11 @@ public class ProtocolTest {
   }
 
   @Test
+  public void filterEfKeywordUsesHyphenatedToken() {
+    assertEquals("FILTER-EF", SafeEncoder.encode(Protocol.Keyword.FILTER_EF.getRaw()));
+  }
+
+  @Test
   public void buildACommand() throws IOException {
     PipedInputStream pis = new PipedInputStream();
     BufferedInputStream bis = new BufferedInputStream(pis);

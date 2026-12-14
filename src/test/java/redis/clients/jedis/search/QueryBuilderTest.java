@@ -97,6 +97,24 @@ public class QueryBuilderTest {
   }
 
   @Test
+  public void unionWithStringsMatchesUnionWithValues() {
+    assertEquals(union("name", value("mark"), value("dvir")).toString(),
+      union("name", "mark", "dvir").toString());
+  }
+
+  @Test
+  public void disjunctWithStringsMatchesDisjunctWithValues() {
+    assertEquals(disjunct("name", value("mark"), value("dvir")).toString(),
+      disjunct("name", "mark", "dvir").toString());
+  }
+
+  @Test
+  public void disjunctUnionWithStringsMatchesDisjunctUnionWithValues() {
+    assertEquals(disjunctUnion("name", value("mark"), value("dvir")).toString(),
+      disjunctUnion("name", "mark", "dvir").toString());
+  }
+
+  @Test
   public void testOptional() {
     Node n = optional("name", tags("foo", "bar"));
     assertEquals("~@name:{foo | bar}", n.toString());

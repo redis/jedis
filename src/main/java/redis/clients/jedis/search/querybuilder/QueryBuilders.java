@@ -81,7 +81,7 @@ public class QueryBuilders {
    * @return The union node
    */
   public static QueryNode union(String field, String... values) {
-    return union(field, (Value[]) Arrays.stream(values).map(Values::value).toArray());
+    return union(field, Arrays.stream(values).map(Values::value).toArray(Value[]::new));
   }
 
   /**
@@ -116,7 +116,7 @@ public class QueryBuilders {
    * @return The node
    */
   public static QueryNode disjunct(String field, String... values) {
-    return disjunct(field, (Value[]) Arrays.stream(values).map(Values::value).toArray());
+    return disjunct(field, Arrays.stream(values).map(Values::value).toArray(Value[]::new));
   }
 
   /**
@@ -135,7 +135,7 @@ public class QueryBuilders {
   }
 
   public static QueryNode disjunctUnion(String field, String... values) {
-    return disjunctUnion(field, (Value[]) Arrays.stream(values).map(Values::value).toArray());
+    return disjunctUnion(field, Arrays.stream(values).map(Values::value).toArray(Value[]::new));
   }
 
   /**

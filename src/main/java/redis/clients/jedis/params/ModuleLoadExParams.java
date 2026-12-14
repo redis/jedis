@@ -16,7 +16,11 @@ public class ModuleLoadExParams implements IParams {
   public ModuleLoadExParams() {
   }
 
-  public static ModuleLoadExParams moduleLoadexParams() {
+  /**
+   * @deprecated Since 8.2. Use {@link #ModuleLoadExParams()} instead.
+   */
+  @Deprecated
+  public ModuleLoadExParams moduleLoadexParams() {
     return new ModuleLoadExParams();
   }
 

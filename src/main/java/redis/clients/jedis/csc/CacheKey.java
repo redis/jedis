@@ -31,7 +31,20 @@ public class CacheKey<T> {
     return command.getArguments().getKeys();
   }
 
+  /**
+   * The command of this cache entry; the subcommand of a container command is not reflected here.
+   * @deprecated Use {@link #getCommandObject()}, whose arguments also hold the subcommand.
+   */
+  @Deprecated
   public ProtocolCommand getRedisCommand() {
     return command.getArguments().getCommand();
+  }
+
+  /**
+   * The command object this cache key was built from.
+   * @since 8.2
+   */
+  public CommandObject<T> getCommandObject() {
+    return command;
   }
 }

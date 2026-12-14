@@ -454,7 +454,7 @@ try (AggregateIterator it = jedis.ftAggregateIterator(idx, b)) {
 Jedis 8.0.0 introduces a comprehensive request/response policy framework that aligns with the Redis [command tips](https://redis.io/docs/latest/develop/reference/key-specs/) — every command now declares how it should be routed (single shard, all shards, all masters, keyless) and how multi-shard responses should be aggregated (logical-AND, sum, set-union, etc.).
 
 Highlights:
-- New `CommandFlagsRegistry` interface — every command now exposes its request/response policy metadata.
+- New `CommandFlagsRegistry` interface — every command now exposes its request/response policy metadata. Deprecated since 8.2: supply command metadata through a `CommandMetadataResolver` instead (see the [8.2.0 release notes](../release-notes/8.2.0.md)).
 - `CommandArguments.isKeyless()` to inspect routing intent.
 - New exceptions: `ClusterAggregationException`, `UnsupportedAggregationException`.
 

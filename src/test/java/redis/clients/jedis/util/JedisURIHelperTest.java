@@ -124,6 +124,13 @@ public class JedisURIHelperTest {
   }
 
   @Test
+  public void encodedDelimitersRemainPartOfQueryValues() {
+    assertNull(getRedisProtocol(URI.create("redis://host:1234?label=a%26protocol%3D2")));
+    assertEquals(RedisProtocol.RESP3,
+      getRedisProtocol(URI.create("redis://host:1234?label=a%26protocol%3D2&protocol=%33")));
+  }
+
+  @Test
   public void shouldGetProtocolFromDefinition() {
     assertEquals(RedisProtocol.RESP3, getRedisProtocol(URI.create("redis://host:1234?protocol=3")));
     assertEquals(RedisProtocol.RESP3,

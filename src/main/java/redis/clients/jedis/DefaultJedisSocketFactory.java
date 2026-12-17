@@ -76,7 +76,7 @@ public class DefaultJedisSocketFactory implements JedisSocketFactory {
     this.socketAddressMapper = socketAddressMapper;
   }
 
-  private Socket connectToFirstSuccessfulHost(HostAndPort hostAndPort) throws Exception {
+  private ConnectedSocket connectToFirstSuccessfulHost(HostAndPort hostAndPort) throws Exception {
     List<InetAddress> hosts = Arrays.asList(InetAddress.getAllByName(hostAndPort.getHost()));
     if (hosts.size() > 1) {
       Collections.shuffle(hosts);
@@ -96,14 +96,16 @@ public class DefaultJedisSocketFactory implements JedisSocketFactory {
         // For machines with ipv4 and ipv6, but the startNode uses ipv4 to connect, the ipv6 connection may fail.
         InetSocketAddress resolved = new InetSocketAddress(host, hostAndPort.getPort());
         SocketAddress target = resolved;
+        HostAndPort peer = hostAndPort;
         if (socketAddressMapper != null) {
           SocketAddress mapped = socketAddressMapper.getSocketAddress(resolved);
           if (mapped != null) {
             target = mapped;
+            peer = peerOf(mapped, hostAndPort);
           }
         }
         socket.connect(target, connectionTimeout);
-        return socket;
+        return new ConnectedSocket(socket, peer);
       } catch (Exception e) {
         jce.addSuppressed(e);
       }
@@ -111,16 +113,42 @@ public class DefaultJedisSocketFactory implements JedisSocketFactory {
     throw jce;
   }
 
+  /**
+   * The identity of a remapped peer: its own name and port, not the configured endpoint's.
+   * {@link InetSocketAddress#getHostString()} keeps the name the mapper supplied and does not
+   * trigger a reverse lookup, so a handoff target announced as an FQDN stays an FQDN.
+   */
+  private static HostAndPort peerOf(SocketAddress mapped, HostAndPort configured) {
+    if (!(mapped instanceof InetSocketAddress)) {
+      return configured; // non-TCP seam (e.g. a Unix domain socket): no host to verify against
+    }
+    InetSocketAddress address = (InetSocketAddress) mapped;
+    return new HostAndPort(address.getHostString(), address.getPort());
+  }
+
+  /** A connected socket together with the peer identity TLS has to be verified against. */
+  private static final class ConnectedSocket {
+
+    private final Socket socket;
+    private final HostAndPort peer;
+
+    ConnectedSocket(Socket socket, HostAndPort peer) {
+      this.socket = socket;
+      this.peer = peer;
+    }
+  }
+
   @Override
   public Socket createSocket() throws JedisConnectionException {
     Socket socket = null;
     try {
       HostAndPort _hostAndPort = getSocketHostAndPort();
-      socket = connectToFirstSuccessfulHost(_hostAndPort);
+      ConnectedSocket connected = connectToFirstSuccessfulHost(_hostAndPort);
+      socket = connected.socket;
       socket.setSoTimeout(socketTimeout);
 
       if (ssl || sslOptions != null) {
-        socket = createSslSocket(_hostAndPort, socket);
+        socket = createSslSocket(connected.peer, socket);
       }
 
       return socket;
@@ -136,7 +164,9 @@ public class DefaultJedisSocketFactory implements JedisSocketFactory {
   }
 
   /**
-   * ssl enable check is done before this.
+   * ssl enable check is done before this. {@code _hostAndPort} is the peer the socket is connected
+   * to, which a {@link SocketAddressMapper} may have moved away from the configured endpoint; SNI
+   * and hostname verification have to describe that peer.
    */
   private Socket createSslSocket(HostAndPort _hostAndPort, Socket socket) throws IOException, GeneralSecurityException {
 

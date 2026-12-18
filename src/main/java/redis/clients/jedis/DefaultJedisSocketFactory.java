@@ -84,8 +84,9 @@ public class DefaultJedisSocketFactory implements JedisSocketFactory {
 
     JedisConnectionException jce = new JedisConnectionException("Failed to connect to " + hostAndPort + ".");
     for (InetAddress host : hosts) {
+      Socket socket = null;
       try {
-        Socket socket = new Socket();
+        socket = new Socket();
 
         socket.setReuseAddress(true);
         socket.setKeepAlive(true); // Will monitor the TCP connection is valid
@@ -105,6 +106,7 @@ public class DefaultJedisSocketFactory implements JedisSocketFactory {
         socket.connect(target, connectionTimeout);
         return socket;
       } catch (Exception e) {
+        IOUtils.closeQuietly(socket);
         jce.addSuppressed(e);
       }
     }

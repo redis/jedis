@@ -43,7 +43,8 @@ public abstract class MultiNodePipelineBase extends AbstractPipeline {
   private final ExecutorService sharedExecutorService;
 
   public MultiNodePipelineBase(CommandObjects commandObjects) {
-    this(commandObjects, StaticCommandFlagsRegistry.registry());
+    // no client behind a pipeline created this way, so the shared default metadata applies
+    this(commandObjects, CommandFlagsRegistry.of(CommandMetadataResolverFactory.defaultResolver()));
   }
 
   protected MultiNodePipelineBase(CommandObjects commandObjects, CommandFlagsRegistry commandFlagsRegistry) {

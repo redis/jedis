@@ -9,11 +9,13 @@ import redis.clients.jedis.annots.Internal;
  * Static implementation of CommandFlagsRegistry.
  * @deprecated Flags and policies are read from command metadata. To give a cluster client its own,
  *             pass a {@link CommandMetadataResolver} to the client builder's
- *             {@code commandMetadataResolver(...)} method instead of creating a registry.
+ *             {@code commandMetadataResolver(...)} method instead of creating a registry. Where a
+ *             registry is needed, create it with
+ *             {@link CommandFlagsRegistry#of(CommandMetadataResolver)}.
  */
 @Deprecated
 @Internal
-public class StaticCommandFlagsRegistry extends MetadataRegistryImpl {
+public class StaticCommandFlagsRegistry implements CommandFlagsRegistry {
 
   // Empty flags constant for commands with no flags
   public static final EnumSet<CommandFlag> EMPTY_FLAGS = EnumSet.noneOf(CommandFlag.class);
@@ -28,8 +30,10 @@ public class StaticCommandFlagsRegistry extends MetadataRegistryImpl {
   private static final StaticCommandFlagsRegistry REGISTRY = new StaticCommandFlagsRegistry(
       new MetadataResolver());
 
+  private final CommandFlagsRegistry delegate;
+
   private StaticCommandFlagsRegistry(CommandMetadataResolver metadataResolver) {
-    super(metadataResolver);
+    this.delegate = CommandFlagsRegistry.of(metadataResolver);
   }
 
   /**
@@ -59,5 +63,20 @@ public class StaticCommandFlagsRegistry extends MetadataRegistryImpl {
   @Experimental
   public static StaticCommandFlagsRegistry create(CommandMetadataResolver metadataResolver) {
     return new StaticCommandFlagsRegistry(metadataResolver);
+  }
+
+  @Override
+  public EnumSet<CommandFlag> getFlags(CommandArguments commandArguments) {
+    return delegate.getFlags(commandArguments);
+  }
+
+  @Override
+  public RequestPolicy getRequestPolicy(CommandArguments commandArguments) {
+    return delegate.getRequestPolicy(commandArguments);
+  }
+
+  @Override
+  public ResponsePolicy getResponsePolicy(CommandArguments commandArguments) {
+    return delegate.getResponsePolicy(commandArguments);
   }
 }

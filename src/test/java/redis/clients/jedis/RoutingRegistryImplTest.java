@@ -1,8 +1,6 @@
 package redis.clients.jedis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,24 +16,14 @@ import redis.clients.jedis.Protocol.Keyword;
 import redis.clients.jedis.commands.ProtocolCommand;
 import redis.clients.jedis.util.SafeEncoder;
 
-public class MetadataRegistryImplTest {
+/** The registry {@link CommandFlagsRegistry#of(CommandMetadataResolver)} creates. */
+public class RoutingRegistryImplTest {
 
   private final CommandMetadataResolver defaults = CommandMetadataResolverFactory.defaultResolver();
 
   @Test
   public void resolverIsRequired() {
-    assertThrows(IllegalArgumentException.class, () -> new MetadataRegistryImpl(null));
-  }
-
-  @Test
-  public void metadataIsTheMetadataOfTheResolver() {
-    MetadataRegistry registry = new MetadataRegistryImpl(defaults);
-
-    assertSame(defaults.resolve(new CommandArguments(Command.GET)),
-      registry.resolve(new CommandArguments(Command.GET)));
-    assertSame(defaults.resolve(new CommandArguments(Command.XINFO).add(Keyword.STREAM)),
-      registry.resolve(new CommandArguments(Command.XINFO).add(Keyword.STREAM)));
-    assertNull(registry.resolve(new CommandArguments(command("NOSUCHCOMMAND"))));
+    assertThrows(IllegalArgumentException.class, () -> CommandFlagsRegistry.of(null));
   }
 
   @Test
@@ -44,7 +32,7 @@ public class MetadataRegistryImplTest {
       CommandMetadata.builder("MYREAD").flags("readonly", "fast", "script_runner").build(),
       CommandMetadata.builder("MYALL").flags("write")
           .tips("request_policy:all_shards", "response_policy:agg_sum", "dont_cache").build());
-    MetadataRegistry registry = new MetadataRegistryImpl(resolver);
+    CommandFlagsRegistry registry = CommandFlagsRegistry.of(resolver);
 
     CommandArguments read = new CommandArguments(command("MYREAD")).key("k");
     // script_runner has no CommandFlag and is skipped
@@ -60,7 +48,7 @@ public class MetadataRegistryImplTest {
 
   @Test
   public void commandIsFoundWhateverItsSpelling() {
-    MetadataRegistry registry = new MetadataRegistryImpl(defaults);
+    CommandFlagsRegistry registry = CommandFlagsRegistry.of(defaults);
 
     assertTrue(registry.getFlags(new CommandArguments(command("get")).key("k"))
         .contains(CommandFlag.READONLY));
@@ -71,7 +59,7 @@ public class MetadataRegistryImplTest {
 
   @Test
   public void keywordSubcommandIsAnsweredByItsOwnRecord() {
-    MetadataRegistry registry = new MetadataRegistryImpl(defaults);
+    CommandFlagsRegistry registry = CommandFlagsRegistry.of(defaults);
 
     CommandArguments declared = new CommandArguments(Command.CONFIG).add(Keyword.SET);
     assertEquals(RequestPolicy.ALL_NODES, registry.getRequestPolicy(declared));
@@ -80,7 +68,7 @@ public class MetadataRegistryImplTest {
 
   @Test
   public void bundledMetadataCarriesTheManualOverrides() {
-    MetadataRegistry registry = new MetadataRegistryImpl(defaults);
+    CommandFlagsRegistry registry = CommandFlagsRegistry.of(defaults);
 
     // CommandMetadataUtil removes the all_shards request policy of these two from the metadata it
     // writes; the response policy stays as the server reports it
@@ -94,7 +82,7 @@ public class MetadataRegistryImplTest {
 
   @Test
   public void unknownCommandHasNoFlagsAndDefaultPolicies() {
-    MetadataRegistry registry = new MetadataRegistryImpl(defaults);
+    CommandFlagsRegistry registry = CommandFlagsRegistry.of(defaults);
     CommandArguments unknown = new CommandArguments(command("NOSUCHCOMMAND")).add("x");
 
     assertEquals(EnumSet.noneOf(CommandFlag.class), registry.getFlags(unknown));
@@ -107,7 +95,7 @@ public class MetadataRegistryImplTest {
     CommandMetadataResolver resolver = CommandMetadataResolverFactory
         .of(CommandMetadata.builder("MYBOX").flags("admin").tips("request_policy:all_nodes")
             .subcommand(CommandMetadata.builder("OPEN").flags("fast").build()).build());
-    MetadataRegistry registry = new MetadataRegistryImpl(resolver);
+    CommandFlagsRegistry registry = CommandFlagsRegistry.of(resolver);
 
     CommandArguments open = new CommandArguments(command("MYBOX")).add("open");
     assertEquals(EnumSet.of(CommandFlag.FAST), registry.getFlags(open));
@@ -127,7 +115,7 @@ public class MetadataRegistryImplTest {
         return current[0];
       }
     };
-    MetadataRegistry registry = new MetadataRegistryImpl(resolver);
+    CommandFlagsRegistry registry = CommandFlagsRegistry.of(resolver);
     CommandArguments arguments = new CommandArguments(command("MYCMD"));
     assertEquals(EnumSet.of(CommandFlag.READONLY), registry.getFlags(arguments));
 
@@ -141,7 +129,7 @@ public class MetadataRegistryImplTest {
   public void overridesOfThePrimaryAreSeenThroughAChainedResolver() {
     CommandMetadataResolver overrides = CommandMetadataResolverFactory
         .of(CommandMetadata.builder("GET").flags("write").build());
-    MetadataRegistry registry = new MetadataRegistryImpl(overrides.withFallback(defaults));
+    CommandFlagsRegistry registry = CommandFlagsRegistry.of(overrides.withFallback(defaults));
 
     EnumSet<CommandFlag> flags = registry.getFlags(new CommandArguments(Command.GET).key("k"));
     assertEquals(EnumSet.of(CommandFlag.WRITE), flags);

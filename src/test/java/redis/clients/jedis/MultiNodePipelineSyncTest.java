@@ -65,6 +65,15 @@ class MultiNodePipelineSyncTest {
   }
 
   @Test
+  void directlyCreatedPipelineValidatesCommandsAgainstTheDefaultMetadata() {
+    try (ClusterPipeline direct = new ClusterPipeline(provider,
+        new ClusterCommandObjects(RedisProtocol.RESP2))) {
+      // keyless, and all_shards in the bundled metadata: not routable to a single node
+      assertThrows(UnsupportedOperationException.class, direct::randomKey);
+    }
+  }
+
+  @Test
   void connectionFailureDuringSyncDropsOnlyTheFailedNode() {
     Connection connA = mock(Connection.class);
     Connection connB = mock(Connection.class);

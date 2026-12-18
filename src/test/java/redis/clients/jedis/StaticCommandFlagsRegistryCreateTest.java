@@ -2,7 +2,6 @@ package redis.clients.jedis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -80,15 +79,6 @@ public class StaticCommandFlagsRegistryCreateTest {
         .getFlags(new CommandArguments(Command.GET).key("k"));
     assertTrue(sharedFlags.contains(CommandFlag.READONLY));
     assertFalse(sharedFlags.contains(CommandFlag.WRITE));
-  }
-
-  @Test
-  public void createdRegistryServesTheMetadataOfItsResolver() throws IOException {
-    CommandMetadataResolver resolver = customResolver();
-    MetadataRegistry registry = StaticCommandFlagsRegistry.create(resolver);
-
-    assertSame(resolver.resolve(new CommandArguments(Command.GET)),
-      registry.resolve(new CommandArguments(Command.GET)));
   }
 
   @Test

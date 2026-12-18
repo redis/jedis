@@ -267,6 +267,8 @@ the known server metadata fixes are layered on top, and the loaded records are s
 modification.
 
 To change the command flags and request/response policies of a cluster client, prefer the
-resolver over a `commandFlags(...)` registry: `CommandFlagsRegistry` is deprecated. An explicitly
-set `commandFlags(...)` registry still takes precedence over the resolver-derived default; when
-a registry is needed, use a `MetadataRegistry`.
+resolver over a `commandFlags(...)` registry: the builder's default registry answers both from
+the client's resolver. An explicitly set `commandFlags(...)` registry still takes precedence over
+that default. Where a registry is needed, for example for a `ClusterCommandExecutor` created
+directly, `CommandFlagsRegistry.of(resolver)` creates one over a resolver's metadata.
+`StaticCommandFlagsRegistry` is deprecated.

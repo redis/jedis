@@ -2,15 +2,12 @@ package redis.clients.jedis;
 
 import java.util.EnumSet;
 
+import redis.clients.jedis.annots.Experimental;
+
 /**
  * Registry interface for command flags. Provides a mapping from Redis commands to their flags. This
  * interface allows for different implementations of the flags registry.
- * @deprecated Command flags and cluster request/response policies are answered from command
- *             metadata. To give a cluster client its own, pass a {@link CommandMetadataResolver} to
- *             the client builder's {@code commandMetadataResolver(...)} method.
- *             {@link MetadataRegistry} is the type that takes over from this one.
  */
-@Deprecated
 public interface CommandFlagsRegistry {
 
   /**
@@ -103,6 +100,21 @@ public interface CommandFlagsRegistry {
   enum ResponsePolicy {
     DEFAULT, ONE_SUCCEEDED, ALL_SUCCEEDED, AGG_LOGICAL_AND, AGG_LOGICAL_OR, AGG_MIN, AGG_MAX,
     AGG_SUM, SPECIAL
+  }
+
+  /**
+   * Creates a command flags registry that answers the command flags and the cluster request and
+   * response policies from the metadata of the given resolver. The resolver is asked on every call,
+   * so the registry keeps no copy of the metadata. A command the resolver does not know has no
+   * flags and the {@code DEFAULT} request and response policies.
+   * @param metadataResolver the source of the command metadata
+   * @return a new registry over the resolver's metadata
+   * @throws IllegalArgumentException if the resolver is null
+   * @since 8.2
+   */
+  @Experimental
+  static CommandFlagsRegistry of(CommandMetadataResolver metadataResolver) {
+    return new RoutingRegistryImpl(metadataResolver);
   }
 
   /**

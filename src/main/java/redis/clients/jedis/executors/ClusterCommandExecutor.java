@@ -57,7 +57,7 @@ public class ClusterCommandExecutor implements CommandExecutor {
    *             through its builder, which creates the executor from the client's
    *             {@link CommandMetadataResolver}. To create an executor directly, use
    *             {@link #ClusterCommandExecutor(ClusterConnectionProvider, int, Duration, CommandFlagsRegistry)}
-   *             with a {@link MetadataRegistry}.
+   *             with a registry from {@link CommandFlagsRegistry#of(CommandMetadataResolver)}.
    */
   @Deprecated
   public ClusterCommandExecutor(ClusterConnectionProvider provider, int maxAttempts,

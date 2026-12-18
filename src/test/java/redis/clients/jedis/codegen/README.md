@@ -14,7 +14,7 @@ Jedis ships a table describing every Redis command: its flags, its tips, its key
 its subcommands. Two parts of the library are answered from that table:
 
 - client-side caching, which decides from it whether a command's reply may be cached;
-- the command flags registry (`MetadataRegistry`), which serves command flags and the cluster
+- the command flags registry (`CommandFlagsRegistry`), which serves command flags and the cluster
   request and response policies from it.
 
 The table exists in two checked-in files, and this tool writes both:

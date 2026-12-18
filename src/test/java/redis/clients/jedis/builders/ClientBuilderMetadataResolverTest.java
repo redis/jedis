@@ -100,8 +100,11 @@ class ClientBuilderMetadataResolverTest {
   }
 
   @Test
-  void clusterWithoutResolverUsesTheSharedRegistry() {
-    assertSame(StaticCommandFlagsRegistry.registry(), clusterBuilder().getCommandFlags());
+  void clusterWithoutResolverServesTheSharedMetadata() {
+    EnumSet<CommandFlag> flags = clusterBuilder().getCommandFlags()
+        .getFlags(new CommandArguments(Command.GET).key("k"));
+    assertTrue(flags.contains(CommandFlag.READONLY));
+    assertFalse(flags.contains(CommandFlag.WRITE));
   }
 
   @Test

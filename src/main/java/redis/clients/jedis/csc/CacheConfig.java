@@ -62,6 +62,8 @@ public class CacheConfig {
         // user intent: what the caller does not want cached among the commands the default
         // policy allows
         private Cacheable intentCacheable;
+        // replaces the built-in eligibility algorithm of the default policy; null for none
+        private EligibilityAlgorithm eligibilityAlgorithm;
         private EvictionPolicy evictionPolicy;
         private Class cacheClass;
         private Supplier<EvictionPolicy> evictionPolicySupplier;
@@ -123,6 +125,29 @@ public class CacheConfig {
         }
 
         /**
+         * Replaces the built-in eligibility algorithm: the rules that decide, from the metadata of
+         * a command, whether its replies are safe to cache. The given algorithm then decides alone
+         * for every command that has metadata; it receives the metadata record and the invocation.
+         * The intent set with {@link #intent(Cacheable)} still applies after it, and a command
+         * without metadata stays not cacheable. Cannot be combined with
+         * {@link #cacheable(Cacheable)}.
+         * <p>
+         * The built-in rules no longer run, so the given algorithm can allow commands that are
+         * unsafe to cache: a reply the server does not track is never invalidated. To change the
+         * eligibility of single commands, prefer a {@link CommandMetadata} override through the
+         * client builder's {@code commandMetadataResolver(...)} method, which keeps the built-in
+         * rules.
+         * @param eligibilityAlgorithm decides which commands are eligible; must not be null
+         * @return this builder
+         * @since 8.2
+         */
+        public Builder eligibilityAlgorithm(EligibilityAlgorithm eligibilityAlgorithm) {
+            JedisAsserts.notNull(eligibilityAlgorithm, "eligibilityAlgorithm cannot be null");
+            this.eligibilityAlgorithm = eligibilityAlgorithm;
+            return this;
+        }
+
+        /**
          * @param cacheClass a {@link Cache} implementation instantiated reflectively through its
          *            {@code (int, EvictionPolicy)} or {@code (int, EvictionPolicy, Cacheable)}
          *            constructor
@@ -142,10 +167,13 @@ public class CacheConfig {
             if (this.cacheable != null && this.cacheable.getClass() == DefaultCacheable.class) {
                 // no user customization: the metadata-derived policy decides
                 cacheConfig.cacheable = CacheabilityResolver.defaultResolver()
+                        .withEligibilityAlgorithm(this.eligibilityAlgorithm)
                         .withIntent(this.intentCacheable);
             } else {
                 JedisAsserts.isTrue(intentCacheable == null,
                     "Cannot provide both a custom Cacheable and an intent. Pick either the custom Cacheable or the intent.");
+                JedisAsserts.isTrue(eligibilityAlgorithm == null,
+                    "Cannot provide both a custom Cacheable and an eligibility algorithm. Pick either the custom Cacheable or the eligibility algorithm.");
                 // for now a user-provided Cacheable decides alone, to avoid a behavioural
                 // breaking change in a minor release; the resolver only reports where they diverge
                 if (this.cacheable != null) {

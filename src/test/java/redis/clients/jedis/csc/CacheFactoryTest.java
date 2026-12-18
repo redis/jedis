@@ -104,6 +104,38 @@ public class CacheFactoryTest {
   }
 
   @Test
+  public void eligibilityAlgorithmReplacesTheBuiltInRules() {
+    CacheKey<?> set = cacheKey(new CommandArguments(Command.SET).key("k").add("v"));
+    RecordingCache cache = create(CacheConfig.builder()
+        .eligibilityAlgorithm((metadata, arguments) -> arguments.getCommand() == Command.SET));
+    assertEquals(3, cache.constructorArity);
+    assertTrue(cache.isCacheable(set));
+    assertFalse(cache.isCacheable(GET));
+  }
+
+  @Test
+  public void intentNarrowsTheEligibilityAlgorithm() {
+    RecordingCache cache = create(
+      CacheConfig.builder().eligibilityAlgorithm((metadata, arguments) -> true)
+          .intent((command, keys) -> command != Command.GET));
+    assertFalse(cache.isCacheable(GET));
+    assertTrue(cache.isCacheable(MGET));
+  }
+
+  @Test
+  public void nullEligibilityAlgorithmIsRejected() {
+    assertThrows(IllegalArgumentException.class,
+      () -> CacheConfig.builder().eligibilityAlgorithm(null));
+  }
+
+  @Test
+  public void customCacheableRejectsEligibilityAlgorithm() {
+    assertThrows(IllegalArgumentException.class,
+      () -> CacheConfig.builder().cacheable((command, keys) -> true)
+          .eligibilityAlgorithm((metadata, arguments) -> true).build());
+  }
+
+  @Test
   public void explicitNullCacheableCannotCreateDefaultCache() {
     assertThrows(JedisCacheException.class,
       () -> CacheFactory.getCache(CacheConfig.builder().cacheable(null).build()));

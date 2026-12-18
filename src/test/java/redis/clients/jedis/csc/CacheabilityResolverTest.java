@@ -3,12 +3,14 @@ package redis.clients.jedis.csc;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Collections;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
@@ -46,53 +48,55 @@ public class CacheabilityResolverTest {
   @Test
   public void eligibleCommandIsCacheable() {
     assertTrue(
-      CacheabilityResolver.isClientSideCacheable(metadata("fast readonly", "", 1, 1, true)));
+      DefaultEligibilityAlgorithm.isClientSideCacheable(metadata("fast readonly", "", 1, 1, true)));
   }
 
   @Test
   public void dontCacheTipWinsOverEverything() {
-    assertFalse(CacheabilityResolver
+    assertFalse(DefaultEligibilityAlgorithm
         .isClientSideCacheable(metadata("fast readonly", "dont_cache", 1, 1, true)));
   }
 
   @Test
   public void nonReadonlyIsNotCacheable() {
     assertFalse(
-      CacheabilityResolver.isClientSideCacheable(metadata("write denyoom", "", 1, 1, true)));
+      DefaultEligibilityAlgorithm.isClientSideCacheable(metadata("write denyoom", "", 1, 1, true)));
   }
 
   @Test
   public void blockingIsNotCacheable() {
-    assertFalse(
-      CacheabilityResolver.isClientSideCacheable(metadata("readonly blocking", "", 1, 1, true)));
+    assertFalse(DefaultEligibilityAlgorithm
+        .isClientSideCacheable(metadata("readonly blocking", "", 1, 1, true)));
   }
 
   @Test
   public void keylessIsNotCacheable() {
-    assertFalse(CacheabilityResolver.isClientSideCacheable(metadata("readonly", "", 0, 0, false)));
+    assertFalse(
+      DefaultEligibilityAlgorithm.isClientSideCacheable(metadata("readonly", "", 0, 0, false)));
   }
 
   @Test
   public void legacyKeyMetadataProvesKeyArgument() {
-    assertTrue(CacheabilityResolver.isClientSideCacheable(metadata("readonly", "", 1, 1, false)));
+    assertTrue(
+      DefaultEligibilityAlgorithm.isClientSideCacheable(metadata("readonly", "", 1, 1, false)));
   }
 
   @Test
   public void keyNameSpecProvesKeyArgumentWithoutLegacyMetadata() {
     // movablekeys commands report firstKey == 0 but still name keys via key specs
-    assertTrue(
-      CacheabilityResolver.isClientSideCacheable(metadata("readonly movablekeys", "", 0, 0, true)));
+    assertTrue(DefaultEligibilityAlgorithm
+        .isClientSideCacheable(metadata("readonly movablekeys", "", 0, 0, true)));
   }
 
   @Test
   public void nondeterministicOutputIsNotCacheable() {
-    assertFalse(CacheabilityResolver
+    assertFalse(DefaultEligibilityAlgorithm
         .isClientSideCacheable(metadata("readonly", "nondeterministic_output", 1, 1, true)));
   }
 
   @Test
   public void scriptRunnerIsNotCacheable() {
-    assertFalse(CacheabilityResolver
+    assertFalse(DefaultEligibilityAlgorithm
         .isClientSideCacheable(metadata("readonly script_runner", "", 0, 0, true)));
   }
 
@@ -157,9 +161,9 @@ public class CacheabilityResolverTest {
   public void cacheableSubcommandIsEligible() {
     CommandMetadataResolver metadataResolver = CommandMetadataResolverFactory.defaultResolver();
     // eligible by the metadata rules, resolved by their container command and subcommand
-    assertTrue(CacheabilityResolver.isClientSideCacheable(
+    assertTrue(DefaultEligibilityAlgorithm.isClientSideCacheable(
       metadataResolver.resolve(new CommandArguments(Command.MEMORY).add(Keyword.USAGE))));
-    assertTrue(CacheabilityResolver.isClientSideCacheable(
+    assertTrue(DefaultEligibilityAlgorithm.isClientSideCacheable(
       metadataResolver.resolve(new CommandArguments(Command.XINFO).add(Keyword.GROUPS))));
   }
 
@@ -171,12 +175,12 @@ public class CacheabilityResolverTest {
   @Test
   public void subcommandsAreJudgedByCommandAndSubcommand() {
     CommandMetadataResolver metadataResolver = CommandMetadataResolverFactory.defaultResolver();
-    assertTrue(CacheabilityResolver.isClientSideCacheable(
+    assertTrue(DefaultEligibilityAlgorithm.isClientSideCacheable(
       metadataResolver.resolve(new CommandArguments(Command.XINFO).add(Keyword.STREAM))));
-    assertTrue(CacheabilityResolver.isClientSideCacheable(
+    assertTrue(DefaultEligibilityAlgorithm.isClientSideCacheable(
       metadataResolver.resolve(new CommandArguments(Command.MEMORY).add(Keyword.USAGE))));
     // nondeterministic_output sibling stays ineligible
-    assertFalse(CacheabilityResolver.isClientSideCacheable(
+    assertFalse(DefaultEligibilityAlgorithm.isClientSideCacheable(
       metadataResolver.resolve(new CommandArguments(Command.XINFO).add(Keyword.CONSUMERS))));
 
     Cacheable resolver = new CacheabilityResolver(metadataResolver);
@@ -300,7 +304,7 @@ public class CacheabilityResolverTest {
     CommandArguments set = new CommandArguments(Command.SET).key("k").add("v");
     CommandArguments xinfoStream = new CommandArguments(Command.XINFO).add(Keyword.STREAM).key("k");
     CommandArguments memoryUsage = new CommandArguments(Command.MEMORY).add(Keyword.USAGE).key("k");
-    for (int i = 0; i <= CacheabilityResolver.MAX_KEPT_VERDICTS / 4; i++) {
+    for (int i = 0; i <= DefaultEligibilityAlgorithm.MAX_KEPT_VERDICTS / 4; i++) {
       assertTrue(resolver.isEligible(get));
       assertTrue(resolver.isEligible(xinfoStream));
       assertFalse(resolver.isEligible(set));
@@ -339,6 +343,86 @@ public class CacheabilityResolverTest {
   public void sortRoDeniedByMetadataFix() {
     Cacheable resolver = new CacheabilityResolver(CommandMetadataResolverFactory.defaultResolver());
     assertFalse(resolver.isCacheable(Command.SORT_RO, Collections.emptyList()));
+  }
+
+  /** A configured algorithm replaces the built-in rules and sees the record and the invocation. */
+  @Test
+  public void customAlgorithmDecidesByTheRecordAndTheInvocation() {
+    CommandMetadataResolver defaults = CommandMetadataResolverFactory.defaultResolver();
+    AtomicReference<CommandMetadata> seen = new AtomicReference<>();
+    CacheabilityResolver resolver = new CacheabilityResolver(defaults)
+        .withEligibilityAlgorithm((metadata, arguments) -> {
+          seen.set(metadata);
+          return arguments.getKeys().contains("hot");
+        });
+
+    CommandArguments hotGet = new CommandArguments(Command.GET).key("hot");
+    assertTrue(resolver.isEligible(hotGet));
+    assertSame(defaults.resolve(hotGet), seen.get());
+    assertFalse(resolver.isEligible(new CommandArguments(Command.GET).key("cold")));
+    // the built-in rules no longer run: a write is eligible when the algorithm says so
+    assertTrue(resolver.isEligible(new CommandArguments(Command.SET).key("hot").add("v")));
+
+    CommandArguments xinfoStream = new CommandArguments(Command.XINFO).add(Keyword.STREAM)
+        .key("hot");
+    assertTrue(resolver.isEligible(xinfoStream));
+    assertSame(defaults.resolve(xinfoStream), seen.get()); // the record of the subcommand
+  }
+
+  /** The policy keeps no verdict of its own: an algorithm may decide by the invocation. */
+  @Test
+  public void customAlgorithmIsAskedOnEveryCall() {
+    AtomicInteger asked = new AtomicInteger();
+    CacheabilityResolver resolver = new CacheabilityResolver(
+        CommandMetadataResolverFactory.defaultResolver())
+            .withEligibilityAlgorithm((metadata, arguments) -> asked.incrementAndGet() % 2 == 1);
+    CommandArguments get = new CommandArguments(Command.GET).key("k");
+
+    assertTrue(resolver.isEligible(get));
+    assertFalse(resolver.isEligible(get));
+    assertTrue(resolver.isEligible(get));
+    assertEquals(3, asked.get());
+  }
+
+  @Test
+  public void commandWithoutMetadataIsNotPassedToTheAlgorithm() {
+    AtomicInteger asked = new AtomicInteger();
+    Cacheable resolver = new CacheabilityResolver(CommandMetadataResolverFactory.of())
+        .withEligibilityAlgorithm((metadata, arguments) -> {
+          asked.incrementAndGet();
+          return true;
+        });
+
+    assertFalse(resolver.isCacheable(
+      new CommandObject<>(new CommandArguments(Command.GET).key("k"), BuilderFactory.STRING)));
+    assertEquals(0, asked.get());
+  }
+
+  @Test
+  public void intentNarrowsACustomAlgorithm() {
+    Cacheable resolver = new CacheabilityResolver(CommandMetadataResolverFactory.defaultResolver())
+        .withEligibilityAlgorithm((metadata, arguments) -> true)
+        .withIntent((command, keys) -> command != Command.GET);
+
+    assertFalse(resolver.isCacheable(
+      new CommandObject<>(new CommandArguments(Command.GET).key("k"), BuilderFactory.STRING)));
+    assertTrue(resolver.isCacheable(new CommandObject<>(
+        new CommandArguments(Command.SET).key("k").add("v"), BuilderFactory.STRING)));
+  }
+
+  @Test
+  public void customAlgorithmIsKeptOverAnotherMetadataSource() {
+    CacheabilityResolver resolver = new CacheabilityResolver(
+        CommandMetadataResolverFactory.defaultResolver())
+            .withEligibilityAlgorithm((metadata, arguments) -> true);
+    CacheabilityResolver rebound = resolver.withMetadataResolver(CommandMetadataResolverFactory
+        .of(CommandMetadata.builder("SET").flags("write").keyPositions(1, 1, 1).build()));
+
+    assertTrue(rebound.isEligible(new CommandArguments(Command.SET).key("k").add("v")));
+    // unknown to the new source: fails closed whatever the algorithm would say
+    assertFalse(rebound.isEligible(new CommandArguments(Command.GET).key("k")));
+    // no algorithm given: the policy is unchanged
+    assertSame(resolver, resolver.withEligibilityAlgorithm(null));
   }
 
   @Test

@@ -95,6 +95,17 @@ public class CacheFactoryMetadataResolverTest {
   }
 
   @Test
+  public void eligibilityAlgorithmJudgesTheRecordsOfTheResolver() throws IOException {
+    CacheConfig config = CacheConfig.builder()
+        .eligibilityAlgorithm((metadata, arguments) -> metadata.hasFlag("write")).build();
+    Cache cache = new CacheFactory().createCache(config, customResolver());
+
+    assertTrue(cache.isCacheable(cacheKey(Command.GET))); // write in the custom metadata
+    assertFalse(cache.isCacheable(cacheKey(Command.MGET))); // readonly in the custom metadata
+    assertFalse(cache.isCacheable(cacheKey(Command.SET))); // unknown: fails closed
+  }
+
+  @Test
   public void metadataFallbackSuppliesMetadataAndTheRulesStillDecide() throws IOException {
     CommandMetadataResolver resolver = customResolver()
         .withFallback(CommandMetadataResolverFactory.defaultResolver());

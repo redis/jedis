@@ -25,6 +25,8 @@ The policy is configured through `CacheConfig.Builder`:
   Excluding a container command this way excludes its subcommands as well (excluding `XINFO`
   also excludes `XINFO STREAM` and `XINFO GROUPS`); to exclude a single subcommand, override
   `Cacheable.isCacheable(CommandObject)`. It combines with a per-client metadata resolver.
+- `eligibilityAlgorithm(EligibilityAlgorithm)` replaces the eligibility rules themselves; see
+  [Replacing the eligibility algorithm](#replacing-the-eligibility-algorithm).
 - Commands with no metadata have no verdict: they are not cacheable and are logged once per
   command name. Metadata for more commands is supplied at the metadata level, not as a caching
   decision — see [Per-client command metadata](#per-client-command-metadata) and
@@ -211,10 +213,10 @@ the first resolver supplies the container's own record and the subcommands it ho
 subcommands it lacks are taken from the fallback. A record of the first resolver that holds no
 subcommands answers for the whole command, whatever subcommands the fallback knows below it.
 
-The combined resolver keeps nothing between calls, and the default policy settles the verdict of
-a metadata record when that record is first resolved. A resolver whose metadata changes over
-time is therefore followed as it changes: a command it starts to know, or answers with a new
-record, is judged from then on, the intent included.
+The combined resolver keeps nothing between calls, and the built-in eligibility algorithm settles
+the verdict of a metadata record when that record is first resolved. A resolver whose metadata
+changes over time is therefore followed as it changes: a command it starts to know, or answers
+with a new record, is judged from then on, the intent included.
 
 ### Customizing the eligibility decision with override records
 
@@ -254,10 +256,35 @@ example `defaults.resolve(new CommandArguments(Command.XINFO).add(Keyword.STREAM
 that hold only the command resolve the command itself. Keep override records narrow and remove
 them once the server metadata is fixed.
 
+### Replacing the eligibility algorithm
+
+The eligibility rules are the built-in `EligibilityAlgorithm`. `CacheConfig.Builder` accepts
+another one, which then decides alone for every command that has metadata:
+
+```java
+CacheConfig config = CacheConfig.builder()
+    .eligibilityAlgorithm((metadata, arguments) ->
+        metadata.hasFlag("readonly") && !arguments.getKeys().isEmpty())
+    .build();
+```
+
+- The algorithm receives the resolved `CommandMetadata` record (the record of the subcommand for
+  a container command) and the `CommandArguments` of the invocation, so it can decide per
+  invocation.
+- The built-in rules no longer run. An algorithm that allows a command whose replies the server
+  does not track leaves entries in the cache that no invalidation removes; the application
+  accepts that. To change single commands, prefer an override record, which keeps the rules.
+- The intent still applies after the algorithm and can only narrow its result.
+- Commands with no metadata are not passed to the algorithm and stay not cacheable.
+- Jedis keeps no verdict of a replacement algorithm: it is asked for every command a client with
+  a cache executes, on the calling thread, so it must be thread-safe and fast. The built-in
+  algorithm keeps one verdict per metadata record.
+- It cannot be combined with the deprecated `cacheable(...)`.
+
 The resolver applies to the cache the builder creates from `cacheConfig(...)`: the builder calls
 `CacheFactory.createCache(CacheConfig, CommandMetadataResolver)` with the client's resolver (the
-shared default when none is set), and the default policy, the intent included, is derived from
-that resolver. A custom `CacheFactory` set with `cacheFactory(...)` overrides that method and
+shared default when none is set), and the default policy, the intent and the eligibility
+algorithm included, is derived from that resolver. A custom `CacheFactory` set with `cacheFactory(...)` overrides that method and
 receives the same two arguments. `CacheConfig.getCacheable()` is always the policy over the
 shared default metadata, so a factory that wants the client's metadata applied should delegate
 to `super.createCache(...)`. A ready-made cache passed to `cache(...)` keeps its own policy.

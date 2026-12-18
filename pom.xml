@@ -666,6 +666,7 @@
 						<include>**/CommandObjectTest.java</include>
 						<include>**/CacheabilityResolver.java</include>
 						<include>**/CustomCacheablePolicy.java</include>
+						<include>**/*EligibilityAlgorithm*.java</include>
 						<include>**/CacheabilityResolverTest.java</include>
 						<include>**/CustomCacheablePolicyTest.java</include>
 						<include>**/DefaultCacheableTest.java</include>

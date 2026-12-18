@@ -56,7 +56,8 @@ public final class SearchBuilderFactory {
             rawTerm -> STRING.build(rawTerm.getKey()),
             rawTerm -> ((List<List<KeyValue>>) rawTerm.getValue()).stream()
                 .collect(Collectors.toMap(entry -> STRING.build(entry.get(0).getKey()),
-                      entry -> BuilderFactory.DOUBLE.build(entry.get(0).getValue()))),
+                      entry -> BuilderFactory.DOUBLE.build(entry.get(0).getValue()),
+                      (x, y) -> x, LinkedHashMap::new)),
             (x, y) -> x, LinkedHashMap::new));
       }
 

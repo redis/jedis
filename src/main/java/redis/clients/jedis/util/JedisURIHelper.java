@@ -147,14 +147,18 @@ public final class JedisURIHelper {
    * @return Redis protocol, or null if not specified
    */
   public static RedisProtocol getRedisProtocol(URI uri) {
-    if (uri.getQuery() == null) return null;
+    // Split the raw query before decoding, for the same reason as the raw userinfo in
+    // getUser/getPassword: URI.getQuery() decodes first, so a percent-encoded '&' or '='
+    // inside another parameter's value (e.g. ?label=a%26protocol%3D2&protocol=3) would
+    // become a real delimiter and be read as an extra protocol parameter.
+    if (uri.getRawQuery() == null) return null;
 
-    String[] params = uri.getQuery().split("&");
+    String[] params = uri.getRawQuery().split("&");
     for (String param : params) {
       int idx = param.indexOf("=");
       if (idx < 0) continue;
-      if ("protocol".equals(param.substring(0, idx))) {
-        String ver = param.substring(idx + 1);
+      if ("protocol".equals(decode(param.substring(0, idx)))) {
+        String ver = decode(param.substring(idx + 1));
         for (RedisProtocol proto : RedisProtocol.values()) {
           if (proto.version().equals(ver)) {
             return proto;

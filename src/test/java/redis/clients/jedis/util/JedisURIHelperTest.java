@@ -135,6 +135,17 @@ public class JedisURIHelperTest {
   }
 
   @Test
+  public void shouldIgnoreEncodedDelimitersInOtherQueryParameters() {
+    // The label value is the literal text "a&protocol=2", percent-encoded; it must not
+    // be read as a protocol parameter regardless of parameter order.
+    assertEquals(RedisProtocol.RESP3, getRedisProtocol(
+      URI.create("redis://host:1234?label=a%26protocol%3D2&protocol=3")));
+    assertEquals(RedisProtocol.RESP3, getRedisProtocol(
+      URI.create("redis://host:1234?protocol=3&label=a%26protocol%3D2")));
+    assertNull(getRedisProtocol(URI.create("redis://host:1234?label=a%26protocol%3D2")));
+  }
+
+  @Test
   public void emptyPassword() {
     // ensure we can provide an empty password for default user
     assertThat(JedisURIHelper.getPassword(URI.create("redis://:@host:9000/0")), emptyString());

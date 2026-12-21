@@ -10,6 +10,7 @@ import static redis.clients.jedis.timeseries.TimeSeriesProtocol.PLUS;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.AGGREGATION;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.EXCLUDEEMPTY;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.FILTER;
+import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.FILTER_BY_TS;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.SELECTED_LABELS;
 import static redis.clients.jedis.timeseries.TimeSeriesProtocol.TimeSeriesKeyword.WITHLABELS;
 import static redis.clients.jedis.util.CommandArgumentsMatchers.containsArguments;
@@ -28,6 +29,12 @@ public class TSMRangeParamsTest {
 
   @Nested
   class ValidationTests {
+
+    @Test
+    public void filterByTSEmptyThrows() {
+      assertThrows(IllegalArgumentException.class,
+        () -> TSMRangeParams.multiRangeParams().filterByTS());
+    }
 
     @Test
     public void aggregatorsEmptyArrayThrowsException() {
@@ -137,6 +144,21 @@ public class TSMRangeParamsTest {
         hasArguments(TimeSeriesCommand.MRANGE, RawableFactory.from(MINUS),
           RawableFactory.from(PLUS), SELECTED_LABELS, RawableFactory.from("a"),
           RawableFactory.from("b"), FILTER, RawableFactory.from("l=v")));
+    }
+
+    @Test
+    public void filterByTSEmitsTimestampsBeforeFilter() {
+      TSMRangeParams params = TSMRangeParams.multiRangeParams().filterByTS(100L, 200L)
+          .filter("l=v");
+      CommandArguments args = new CommandArguments(TimeSeriesCommand.MRANGE);
+      params.addParams(args);
+
+      // Expected: TS.MRANGE - + FILTER_BY_TS 100 200 FILTER l=v
+      assertThat(args, hasArgumentCount(8));
+      assertThat(args,
+        hasArguments(TimeSeriesCommand.MRANGE, RawableFactory.from(MINUS),
+          RawableFactory.from(PLUS), FILTER_BY_TS, RawableFactory.from(100L),
+          RawableFactory.from(200L), FILTER, RawableFactory.from("l=v")));
     }
   }
 

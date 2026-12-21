@@ -51,7 +51,11 @@ public class SSLSocketWrapper extends SSLSocket {
 
     @Override
     public int available() throws IOException {
-      return underlying.available();
+      // Bytes the TLS layer has already decrypted can be read right away. The raw socket only
+      // counts ciphertext it has not handed over yet, and reads zero once a record has been
+      // decrypted into the SSL buffer, so it alone hides readable application data.
+      int decrypted = actual.available();
+      return decrypted > 0 ? decrypted : underlying.available();
     }
 
     @Override

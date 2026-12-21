@@ -2,6 +2,8 @@ package redis.clients.jedis.commands.unified.search;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -99,6 +101,24 @@ public abstract class SpellCheckCommandsTestBase extends UnifiedJedisCommandsTes
     assertTrue(reply.containsKey("name3"));
     assertTrue(reply.get("name3").containsKey("name1"));
     assertTrue(reply.get("name3").containsKey("name2"));
+  }
+
+  @Test
+  public void spellCheckSuggestionsOrderedByScore() {
+    Schema sc = new Schema().addTextField("name", 1.0);
+    assertEquals("OK", jedis.ftCreate(INDEX, IndexOptions.defaultOptions(), sc));
+
+    // A suggestion's score grows with the number of documents containing it
+    String[] words = { "hello", "hello", "hello", "hello", "help", "help", "help", "held", "held",
+        "helm" };
+    for (int i = 0; i < words.length; i++) {
+      addDocument("doc" + i, toStringMap("name", words[i]));
+    }
+
+    Map<String, Map<String, Double>> reply = jedis.ftSpellCheck(INDEX, "helo");
+    assertEquals(Collections.singleton("helo"), reply.keySet());
+    assertEquals(Arrays.asList("hello", "help", "held", "helm"),
+      new ArrayList<>(reply.get("helo").keySet()));
   }
 
   @Test

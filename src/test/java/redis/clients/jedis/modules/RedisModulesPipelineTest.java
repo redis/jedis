@@ -28,6 +28,7 @@ import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import redis.clients.jedis.AbstractTransaction;
 import redis.clients.jedis.Pipeline;
 import redis.clients.jedis.RedisProtocol;
 import redis.clients.jedis.Response;
@@ -280,6 +281,16 @@ public class RedisModulesPipelineTest extends RedisModuleCommandsTestBase {
     assertEquals(false, toggle.get().get(0));
     assertEquals(boolean.class, type.get().get(0));
     assertEquals(Long.valueOf(1), clear.get());
+  }
+
+  @Test
+  public void jsonTypeOfMissingKeyInTransaction() {
+    try (AbstractTransaction tx = client.multi()) {
+      tx.set(keys.key("written"), "1");
+      tx.jsonType(keys.key("missing"), Path2.ROOT_PATH);
+
+      assertThat(tx.exec(), contains("OK", null));
+    }
   }
 
   @Test

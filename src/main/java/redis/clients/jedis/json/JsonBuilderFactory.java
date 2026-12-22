@@ -48,6 +48,7 @@ public final class JsonBuilderFactory {
   public static final Builder<List<Class<?>>> JSON_TYPE_LIST = new Builder<List<Class<?>>>() {
     @Override
     public List<Class<?>> build(Object data) {
+      if (data == null) return null;
       List<Object> list = (List<Object>) data;
       List<Class<?>> classes = new ArrayList<>(list.size());
       for (Object elem : list) {

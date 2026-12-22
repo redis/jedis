@@ -183,6 +183,7 @@ public abstract class RedisJsonV2CommandsTestBase extends UnifiedJedisCommandsTe
 
   @Test
   public void typeChecksShouldSucceed() {
+    assertNull(jedis.jsonType("foobar", ROOT_PATH));
     jedis.jsonSet("foobar", ROOT_PATH, new JSONObject(gson.toJson(new FooBarObject())));
     assertEquals(singletonList(Object.class), jedis.jsonType("foobar", ROOT_PATH));
     assertEquals(singletonList(String.class), jedis.jsonType("foobar", Path2.of(".foo")));

@@ -1,11 +1,13 @@
 package redis.clients.jedis;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import redis.clients.jedis.csc.Cache;
+import redis.clients.jedis.exceptions.JedisDataException;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -56,6 +58,12 @@ public class JedisClusterInfoCacheTest {
   private Cache mockClientSideCache;
   @Mock
   private Connection mockEventConnection;
+
+  @BeforeEach
+  void useLegacyTopology() {
+    when(mockConnection.executeCommand(argThat(commandWithArgs(CLUSTER, "SHARDS"))))
+        .thenThrow(new JedisDataException("ERR Unknown subcommand or wrong number of arguments for 'SHARDS'"));
+  }
 
   @Test
   public void testReplicaNodeRemovalAndRediscovery() {

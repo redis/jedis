@@ -141,6 +141,10 @@ public final class ClusterSlotsResponder implements CommandHandler {
         }
         return null;
       case "CLUSTER":
+        if (tokens.size() > 1 && "SHARDS".equalsIgnoreCase(tokens.get(1))) {
+          // This server models the legacy SLOTS topology, including gated refresh replies.
+          return RespResponse.error("ERR Unknown subcommand 'SHARDS'");
+        }
         return tokens.size() > 1 && "SLOTS".equalsIgnoreCase(tokens.get(1)) ? clusterSlots() : null;
       case "SET": {
         String moved = movedIfForeign(tokens.get(1));

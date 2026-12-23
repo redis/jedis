@@ -44,6 +44,7 @@ nav:
       - 8.2.0: release-notes/8.2.0.md
       - 8.1.0: release-notes/8.1.0.md
   - Migrating to newer versions:
+      - Jedis 8.1 to 8.2: migration-guides/v8.1-to-v8.2.md
       - Jedis 8: migration-guides/v7-to-v8.md
       - Jedis 7: migration-guides/v6-to-v7.md
       - Jedis 6: migration-guides/v5-to-v6.md

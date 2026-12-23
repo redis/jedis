@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
@@ -32,7 +33,10 @@ import redis.clients.jedis.annots.Internal;
 import redis.clients.jedis.annots.VisibleForTesting;
 import redis.clients.jedis.csc.Cache;
 import redis.clients.jedis.exceptions.JedisClusterOperationException;
+import redis.clients.jedis.exceptions.JedisDataException;
 import redis.clients.jedis.exceptions.JedisException;
+import redis.clients.jedis.resps.ClusterShardInfo;
+import redis.clients.jedis.resps.ClusterShardNodeInfo;
 import redis.clients.jedis.util.SafeEncoder;
 
 import static redis.clients.jedis.RedisClusterClient.INIT_NO_ERROR_PROPERTY;
@@ -727,8 +731,67 @@ public class JedisClusterInfoCache {
 
   @SuppressWarnings("unchecked")
   private List<Object> executeClusterSlots(Connection jedis) {
-    CommandArguments clusterSlotsCmd = new CommandArguments(Protocol.Command.CLUSTER).add("SLOTS");
-    return (List<Object>) jedis.executeCommand(clusterSlotsCmd);
+    Object reply;
+    try {
+      reply = jedis.executeCommand(new CommandArguments(Protocol.Command.CLUSTER).add("SHARDS"));
+    } catch (JedisDataException e) {
+      // Redis before 7.0 does not support SHARDS.
+      if (e.getMessage() == null
+          || !e.getMessage().toLowerCase(Locale.ROOT).startsWith("err unknown subcommand")) {
+        throw e;
+      }
+      return (List<Object>) jedis
+          .executeCommand(new CommandArguments(Protocol.Command.CLUSTER).add("SLOTS"));
+    }
+
+    // Both discovery paths expect one entry per slot range with the primary first.
+    boolean tls = clientConfig.getSslOptions() != null || clientConfig.isSsl();
+    List<Object> slots = new ArrayList<>();
+    for (ClusterShardInfo shard : BuilderFactory.CLUSTER_SHARD_INFO_LIST.build(reply)) {
+      if (shard.getSlots().isEmpty()) {
+        continue;
+      }
+      List<Object> nodes = new ArrayList<>();
+      List<Object> primary = null;
+      for (ClusterShardNodeInfo node : shard.getNodes()) {
+        boolean master = "master".equals(node.getRole());
+        if (!master && !("replica".equals(node.getRole()) && "online".equals(node.getHealth()))) {
+          continue;
+        }
+        String host = node.getEndpoint();
+        if (host == null || host.isEmpty()) {
+          host = jedis.getHostAndPort().getHost();
+        }
+        Long port = tls ? node.getTlsPort() : node.getPort();
+        if (tls && port == null && clientConfig.getHostAndPortMapper() != null) {
+          // A TLS-terminating proxy can map the advertised TCP address at connect time.
+          port = node.getPort();
+        }
+        if (port == null || port <= 0 || port > 65535) {
+          // An online replica may only support the other transport.
+          if (!master) {
+            continue;
+          }
+          throw new JedisClusterOperationException("Cluster shard node has no usable port.");
+        }
+        List<Object> address = Arrays.asList(SafeEncoder.encode(host), port);
+        if (master) {
+          primary = address;
+        } else {
+          nodes.add(address);
+        }
+      }
+      if (primary == null) {
+        throw new JedisClusterOperationException("Cluster shard has no primary.");
+      }
+      for (List<Long> range : shard.getSlots()) {
+        List<Object> entry = new ArrayList<>(range);
+        entry.add(primary);
+        entry.addAll(nodes);
+        slots.add(entry);
+      }
+    }
+    return slots;
   }
 
   private List<Integer> getAssignedSlotArray(List<Object> slotInfo) {

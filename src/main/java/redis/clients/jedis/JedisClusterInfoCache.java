@@ -763,6 +763,10 @@ public class JedisClusterInfoCache {
           host = jedis.getHostAndPort().getHost();
         }
         Long port = tls ? node.getTlsPort() : node.getPort();
+        if (tls && port == null && clientConfig.getHostAndPortMapper() != null) {
+          // A TLS-terminating proxy can map the advertised TCP address at connect time.
+          port = node.getPort();
+        }
         if (port == null || port <= 0 || port > 65535) {
           // An online replica may only support the other transport.
           if (!master) {

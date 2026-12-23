@@ -89,6 +89,53 @@ class JedisClusterShardsTest {
   }
 
   @Test
+  void preservesAdvertisedPortsForTlsProxyMappingWhenTlsPortIsAbsent() {
+    HostAndPort primary = new HostAndPort("localhost", 7000);
+    HostAndPort proxy = new HostAndPort("proxy", 7000);
+    JedisClientConfig config = DefaultJedisClientConfig.builder().ssl(true)
+        .hostAndPortMapper(address -> new HostAndPort("proxy", address.getPort()))
+        .readOnlyForRedisClusterReplicas().build();
+    JedisClusterInfoCache tls = new JedisClusterInfoCache(config, Collections.singleton(proxy));
+    try {
+      List<Object> dualPort = Arrays.asList(encode("role"), encode("master"), encode("endpoint"),
+          encode("localhost"), encode("port"), 7000L, encode("tls-port"), 7443L);
+      when(connection.executeCommand(argThat(commandWithArgs(CLUSTER, "SHARDS"))))
+          .thenReturn(Collections.singletonList(shard(Arrays.asList(0L, 16383L),
+              node("master", 7000, "online"))))
+          .thenReturn(Collections.singletonList(shard(Arrays.asList(0L, 16383L), dualPort,
+              node("replica", 7001, "online"))));
+
+      tls.discoverClusterNodesAndSlots(connection);
+      assertEquals(primary, tls.getSlotNode(0));
+      assertEquals(proxy, new DefaultJedisSocketFactory(tls.getSlotNode(0), config)
+          .getSocketHostAndPort());
+
+      tls.renewClusterSlots(connection);
+      assertEquals(new HostAndPort("localhost", 7443), tls.getSlotNode(0));
+      assertEquals(Collections.singletonList(tls.getNode(new HostAndPort("localhost", 7001))),
+          tls.getSlotReplicaPools(0));
+    } finally {
+      tls.close();
+    }
+  }
+
+  @Test
+  void rejectsPlaintextOnlyPrimaryForDirectTlsConnections() {
+    JedisClusterInfoCache tls = new JedisClusterInfoCache(
+        DefaultJedisClientConfig.builder().ssl(true).build(),
+        Collections.singleton(new HostAndPort("localhost", 7443)));
+    try {
+      when(connection.executeCommand(argThat(commandWithArgs(CLUSTER, "SHARDS"))))
+          .thenReturn(Collections.singletonList(shard(Arrays.asList(0L, 16383L),
+              node("master", 7000, "online"))));
+      assertThrows(JedisClusterOperationException.class,
+          () -> tls.discoverClusterNodesAndSlots(connection));
+    } finally {
+      tls.close();
+    }
+  }
+
+  @Test
   void discoversPrimaryWhenReplicaOnlyAdvertisesTls() {
     List<Object> replica = Arrays.asList(encode("role"), encode("replica"), encode("endpoint"),
         encode("localhost"), encode("tls-port"), 7443L, encode("health"), encode("online"));

@@ -762,8 +762,12 @@ public class JedisClusterInfoCache {
         if (host == null || host.isEmpty()) {
           host = jedis.getHostAndPort().getHost();
         }
-        Long port = tls && node.getTlsPort() != null ? node.getTlsPort() : node.getPort();
+        Long port = tls ? node.getTlsPort() : node.getPort();
         if (port == null || port <= 0 || port > 65535) {
+          // An online replica may only support the other transport.
+          if (!master) {
+            continue;
+          }
           throw new JedisClusterOperationException("Cluster shard node has no usable port.");
         }
         List<Object> address = Arrays.asList(SafeEncoder.encode(host), port);

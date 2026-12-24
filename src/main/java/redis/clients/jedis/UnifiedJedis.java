@@ -4320,12 +4320,12 @@ public class UnifiedJedis implements JedisCommands, JedisBinaryCommands,
   }
 
   @Override
-  public long aropBitwise(String key, long start, long end, ArrayBitwise op) {
+  public Long aropBitwise(String key, long start, long end, ArrayBitwise op) {
     return executeCommand(commandObjects.aropBitwise(key, start, end, op));
   }
 
   @Override
-  public long aropBitwise(byte[] key, long start, long end, ArrayBitwise op) {
+  public Long aropBitwise(byte[] key, long start, long end, ArrayBitwise op) {
     return executeCommand(commandObjects.aropBitwise(key, start, end, op));
   }
 

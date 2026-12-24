@@ -256,11 +256,40 @@ public abstract class ArrayCommandsTestBase extends UnifiedJedisCommandsTestBase
   }
 
   @Test
+  public void aropBitwise() {
+    String key = "arop-bitwise";
+    jedis.arinsert(key, "6", "3");
+    assertEquals(2L, jedis.aropBitwise(key, 0L, 10L, ArrayBitwise.AND));
+    assertEquals(7L, jedis.aropBitwise(key, 0L, 10L, ArrayBitwise.OR));
+    assertEquals(5L, jedis.aropBitwise(key, 0L, 10L, ArrayBitwise.XOR));
+  }
+
+  @Test
   public void aropBitwiseBinary() {
     byte[] key = SafeEncoder.encode("arop-b");
     jedis.arinsert(key, "1".getBytes());
     long r = jedis.aropBitwise(key, 0L, 10L, ArrayBitwise.AND);
     assertTrue(r >= 0);
+  }
+
+  @Test
+  public void aropBitwiseNoNumericElements() {
+    String key = "arop-bitwise-none";
+    assertNull(jedis.aropBitwise(key, 0L, 10L, ArrayBitwise.OR));
+
+    jedis.arinsert(key, "6", "a");
+    assertNull(jedis.aropBitwise(key, 1L, 1L, ArrayBitwise.OR));
+    assertNull(jedis.aropBitwise(key, 100L, 200L, ArrayBitwise.OR));
+  }
+
+  @Test
+  public void aropBitwiseNoNumericElementsBinary() {
+    byte[] key = SafeEncoder.encode("arop-bitwise-none-b");
+    assertNull(jedis.aropBitwise(key, 0L, 10L, ArrayBitwise.OR));
+
+    jedis.arinsert(key, SafeEncoder.encode("6"), SafeEncoder.encode("a"));
+    assertNull(jedis.aropBitwise(key, 1L, 1L, ArrayBitwise.OR));
+    assertNull(jedis.aropBitwise(key, 100L, 200L, ArrayBitwise.OR));
   }
 
   @Test

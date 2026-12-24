@@ -122,4 +122,40 @@ public class QueryBuilderTest {
     n = optional(n, n);
     assertEquals("~(~@name:{foo | bar} ~@name:{foo | bar})", n.toString());
   }
+
+  @Test
+  public void disjunctKeepsParenthesesOfNestedUnion() {
+    Node n = disjunct(union().add("a", tags("x")).add("b", tags("y")));
+    assertEquals("-(@a:{x}|@b:{y})", n.toString());
+  }
+
+  @Test
+  public void disjunctKeepsParenthesesOfNestedUnionAmongOtherNodes() {
+    Node n = disjunct(union().add("a", tags("x")).add("b", tags("y")), intersect("c", tags("z")));
+    assertEquals("-((@a:{x}|@b:{y}) @c:{z})", n.toString());
+  }
+
+  @Test
+  public void disjunctParenthesizesSeveralRanges() {
+    Node n = disjunct("n", ge(1), le(5));
+    assertEquals("-(@n:[1 inf] @n:[-inf 5])", n.toString());
+  }
+
+  @Test
+  public void disjunctUnionParenthesizesSeveralRanges() {
+    Node n = intersect(intersect("a", tags("x")), disjunctUnion("n", eq(1), eq(2)));
+    assertEquals("(@a:{x} -(@n:[1 1]|@n:[2 2]))", n.toString());
+  }
+
+  @Test
+  public void optionalKeepsParenthesesOfNestedUnion() {
+    Node n = optional(union().add("a", tags("x")).add("b", tags("y")));
+    assertEquals("~(@a:{x}|@b:{y})", n.toString());
+  }
+
+  @Test
+  public void optionalParenthesizesSeveralRanges() {
+    Node n = optional("n", ge(1), le(5));
+    assertEquals("~(@n:[1 inf] @n:[-inf 5])", n.toString());
+  }
 }

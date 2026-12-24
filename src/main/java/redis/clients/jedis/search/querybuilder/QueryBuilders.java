@@ -96,8 +96,9 @@ public class QueryBuilders {
   }
 
   /**
-   * Create a disjunct node using one or more values. The node will evaluate to true iff the field
-   * does not match <b>any</b> of the values.
+   * Create a disjunct node using one or more values. The node will evaluate to true unless the
+   * field matches <b>all</b> of the values. For a node that is true iff the field matches none of
+   * them, use {@link #disjunctUnion(String, Value...)}.
    *
    * @param field Field to check for (empty or null for any field)
    * @param values The values to check for
@@ -108,8 +109,9 @@ public class QueryBuilders {
   }
 
   /**
-   * Create a disjunct node using one or more values. The node will evaluate to true iff the field
-   * does not match <b>any</b> of the values.
+   * Create a disjunct node using one or more values. The node will evaluate to true unless the
+   * field matches <b>all</b> of the values. For a node that is true iff the field matches none of
+   * them, use {@link #disjunctUnion(String, String...)}.
    *
    * @param field Field to check for (empty or null for any field)
    * @param values The values to check for

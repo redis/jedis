@@ -13,10 +13,6 @@ public class OptionalNode extends IntersectNode {
 
   @Override
   public String toString(Parenthesize mode) {
-    String ret = super.toString(Parenthesize.NEVER);
-    if (shouldParenthesize(mode)) {
-      return "~(" + ret + ")";
-    }
-    return "~" + ret;
+    return "~" + super.toString(mode);
   }
 }

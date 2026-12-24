@@ -7,15 +7,27 @@ import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static redis.clients.jedis.search.querybuilder.QueryBuilders.disjunct;
+import static redis.clients.jedis.search.querybuilder.QueryBuilders.disjunctUnion;
+import static redis.clients.jedis.search.querybuilder.QueryBuilders.intersect;
+import static redis.clients.jedis.search.querybuilder.QueryBuilders.optional;
+import static redis.clients.jedis.search.querybuilder.QueryBuilders.union;
+import static redis.clients.jedis.search.querybuilder.Values.eq;
+import static redis.clients.jedis.search.querybuilder.Values.ge;
+import static redis.clients.jedis.search.querybuilder.Values.le;
+import static redis.clients.jedis.search.querybuilder.Values.tags;
 import static redis.clients.jedis.util.AssertUtil.assertOK;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import redis.clients.jedis.EndpointConfig;
 import redis.clients.jedis.Endpoints;
@@ -23,6 +35,7 @@ import redis.clients.jedis.RedisProtocol;
 import redis.clients.jedis.UnifiedJedis;
 import redis.clients.jedis.exceptions.JedisDataException;
 import redis.clients.jedis.search.*;
+import redis.clients.jedis.search.querybuilder.Node;
 import redis.clients.jedis.search.schemafields.NumericField;
 import redis.clients.jedis.search.schemafields.TagField;
 import redis.clients.jedis.search.schemafields.TextField;
@@ -197,6 +210,77 @@ public abstract class SearchDefaultDialectCommandsTestBase {
       () -> jedis.ftSpellCheck(INDEX, "Tooni toque kerfuffle",
         FTSpellCheckParams.spellCheckParams().dialect(0)));
     assertThat(error.getMessage(), containsString("DIALECT requires a non negative integer"));
+  }
+
+  @ParameterizedTest(name = "dialect {0}")
+  @ValueSource(ints = { 1, 2, 3, 4 })
+  public void queryBuilderDisjunct(int dialect) {
+    createQueryBuilderDocuments();
+
+    assertEquals(ids("0x", "0y", "2x", "2y"), search(disjunct("n", ge(1), le(1)), dialect));
+    assertEquals(ids("0y", "1y", "2x", "2y"),
+      search(disjunct(union("n", eq(0), eq(1)), intersect("a", tags("x"))), dialect));
+  }
+
+  @ParameterizedTest(name = "dialect {0}")
+  @ValueSource(ints = { 1, 2, 3, 4 })
+  public void queryBuilderDisjunctUnion(int dialect) {
+    createQueryBuilderDocuments();
+
+    assertEquals(ids("2x", "2y"), search(disjunctUnion("n", eq(0), eq(1)), dialect));
+    assertEquals(ids("0y", "2x", "2y"), search(
+      disjunctUnion(intersect("n", eq(1)), intersect("n", eq(0)).add("a", tags("x"))), dialect));
+  }
+
+  @ParameterizedTest(name = "dialect {0}")
+  @ValueSource(ints = { 1, 2, 3, 4 })
+  public void queryBuilderOptional(int dialect) {
+    createQueryBuilderDocuments();
+
+    assertEquals(ids("0x", "0y", "1x", "1y", "2x", "2y"),
+      search(optional("n", eq(0), eq(1)), dialect));
+    assertEquals(ids("0x", "1x", "2x"),
+      search(intersect(intersect("a", tags("x")), optional(union("n", eq(0), eq(1)))), dialect));
+  }
+
+  @ParameterizedTest(name = "dialect {0}")
+  @ValueSource(ints = { 1, 2, 3, 4 })
+  public void queryBuilderNegatedOrOptionalNodeBeforeAnotherNode(int dialect) {
+    createQueryBuilderDocuments();
+
+    Set<String> negated = search(
+      intersect(disjunctUnion("n", eq(0), eq(1)), intersect("a", tags("x"))), dialect);
+    Set<String> optional = search(intersect(optional("n", eq(0), eq(1)), intersect("a", tags("x"))),
+      dialect);
+
+    if (dialect == 1) {
+      // The server applies "-" and "~" to the rest of the group, despite the parentheses.
+      assertEquals(ids("0y", "1y", "2x", "2y"), negated);
+      assertEquals(ids("0x", "0y", "1x", "1y", "2x", "2y"), optional);
+    } else {
+      assertEquals(ids("2x"), negated);
+      assertEquals(ids("0x", "1x", "2x"), optional);
+    }
+  }
+
+  /** Every combination of n = 0, 1, 2 and a = x, y. The id is the two values. */
+  private void createQueryBuilderDocuments() {
+    assertOK(jedis.ftCreate(INDEX, NumericField.of("n"), TagField.of("a")));
+    for (int n = 0; n <= 2; n++) {
+      addDocument(new Document(n + "x").set("n", n).set("a", "x"));
+      addDocument(new Document(n + "y").set("n", n).set("a", "y"));
+    }
+  }
+
+  private Set<String> search(Node node, int dialect) {
+    return jedis
+        .ftSearch(INDEX, node.toString(),
+          FTSearchParams.searchParams().noContent().dialect(dialect))
+        .getDocuments().stream().map(Document::getId).collect(Collectors.toSet());
+  }
+
+  private static Set<String> ids(String... ids) {
+    return new HashSet<>(Arrays.asList(ids));
   }
 
   private void assertSyntaxError(Query query, UnifiedJedis client) {

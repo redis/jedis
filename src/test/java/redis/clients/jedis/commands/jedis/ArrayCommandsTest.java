@@ -1,6 +1,7 @@
 package redis.clients.jedis.commands.jedis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import io.redis.test.annotations.SinceRedisVersion;
 import org.junit.jupiter.api.Tag;
@@ -9,6 +10,7 @@ import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import redis.clients.jedis.RedisProtocol;
+import redis.clients.jedis.args.ArrayBitwise;
 import redis.clients.jedis.util.SafeEncoder;
 
 @SinceRedisVersion("8.7.225")
@@ -42,6 +44,17 @@ public class ArrayCommandsTest extends JedisCommandsTestBase {
   @Test
   public void arnextMissingKey() {
     assertEquals(0L, jedis.arnext("missing-arnext"));
+  }
+
+  @Test
+  public void aropBitwiseMissingKey() {
+    assertNull(jedis.aropBitwise("missing-arop", 0L, 10L, ArrayBitwise.OR));
+  }
+
+  @Test
+  public void aropBitwiseMissingKeyBinary() {
+    byte[] bKey = SafeEncoder.encode("missing-arop");
+    assertNull(jedis.aropBitwise(bKey, 0L, 10L, ArrayBitwise.OR));
   }
 
   @Test

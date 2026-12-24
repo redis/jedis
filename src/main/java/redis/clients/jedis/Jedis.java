@@ -5011,7 +5011,7 @@ public class Jedis implements ServerCommands, DatabaseCommands, JedisCommands, J
   }
 
   @Override
-  public long aropBitwise(final byte[] key, final long start, final long end, final ArrayBitwise op) {
+  public Long aropBitwise(final byte[] key, final long start, final long end, final ArrayBitwise op) {
     checkIsInMultiOrPipeline();
     return connection.executeCommand(commandObjects.aropBitwise(key, start, end, op));
   }
@@ -10472,7 +10472,7 @@ public class Jedis implements ServerCommands, DatabaseCommands, JedisCommands, J
   }
 
   @Override
-  public long aropBitwise(final String key, final long start, final long end, final ArrayBitwise op) {
+  public Long aropBitwise(final String key, final long start, final long end, final ArrayBitwise op) {
     checkIsInMultiOrPipeline();
     return connection.executeCommand(commandObjects.aropBitwise(key, start, end, op));
   }

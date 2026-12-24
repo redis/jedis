@@ -326,11 +326,12 @@ public interface ArrayBinaryCommands {
    * @param start zero-based start index (inclusive)
    * @param end zero-based end index (inclusive)
    * @param op the bitwise operator to apply
-   * @return the operation's numeric result
+   * @return the operation's numeric result, or {@code null} if the key does not exist or the range
+   *         has no numeric elements
    * @since 8.0
    */
   @Experimental
-  long aropBitwise(byte[] key, long start, long end, ArrayBitwise op);
+  Long aropBitwise(byte[] key, long start, long end, ArrayBitwise op);
 
   /**
    * <b><a href="https://redis.io/commands/arop">AROP Command</a></b> Applies a numeric aggregate

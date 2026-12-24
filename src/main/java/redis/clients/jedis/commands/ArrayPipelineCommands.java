@@ -321,7 +321,8 @@ public interface ArrayPipelineCommands {
    * @param start zero-based start index (inclusive)
    * @param end zero-based end index (inclusive)
    * @param op the bitwise operator to apply
-   * @return a {@link Response} that resolves to the operation's numeric result
+   * @return a {@link Response} that resolves to the operation's numeric result, or to {@code null}
+   *         if the key does not exist or the range has no numeric elements
    * @since 8.0
    */
   @Experimental

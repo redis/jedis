@@ -5363,7 +5363,8 @@ public class UnifiedJedis implements JedisCommands, JedisBinaryCommands,
    */
   @Deprecated
   public FtSearchIteration ftSearchIteration(int batchSize, String indexName, String query, FTSearchParams params) {
-    return new FtSearchIteration(provider, commandObjects.getProtocol(), batchSize, indexName, query, params);
+    return new FtSearchIteration(provider, commandObjects.getProtocol(), batchSize, indexName, query,
+        params.dialectOptional(commandObjects.getDefaultSearchDialect()));
   }
 
   @Override
@@ -5380,7 +5381,8 @@ public class UnifiedJedis implements JedisCommands, JedisBinaryCommands,
    */
   @Deprecated
   public FtSearchIteration ftSearchIteration(int batchSize, String indexName, Query query) {
-    return new FtSearchIteration(provider, commandObjects.getProtocol(), batchSize, indexName, query);
+    return new FtSearchIteration(provider, commandObjects.getProtocol(), batchSize, indexName,
+        query.dialectOptional(commandObjects.getDefaultSearchDialect()));
   }
 
   @Override
@@ -5422,7 +5424,8 @@ public class UnifiedJedis implements JedisCommands, JedisBinaryCommands,
    */
   @Deprecated
   public FtAggregateIteration ftAggregateIteration(String indexName, AggregationBuilder aggr) {
-    return new FtAggregateIteration(provider, indexName, aggr);
+    return new FtAggregateIteration(provider, indexName,
+        aggr.dialectOptional(commandObjects.getDefaultSearchDialect()));
   }
 
   /**
@@ -5451,7 +5454,8 @@ public class UnifiedJedis implements JedisCommands, JedisBinaryCommands,
    * @since 8.0
    */
   public AggregateIterator ftAggregateIterator(String indexName, AggregationBuilder aggr) {
-    return new AggregateIterator(provider, indexName, aggr);
+    return new AggregateIterator(provider, indexName,
+        aggr.dialectOptional(commandObjects.getDefaultSearchDialect()));
   }
 
   @Override

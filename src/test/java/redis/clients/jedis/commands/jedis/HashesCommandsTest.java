@@ -481,6 +481,10 @@ public class HashesCommandsTest extends JedisCommandsTestBase {
     assertEquals(2, bhash.size());
     assertArrayEquals(bcar, bhash.get(bbar));
     assertArrayEquals(bbar, bhash.get(bcar));
+
+    bhash.replaceAll((field, value) -> field);
+    assertArrayEquals(bbar, bhash.get(bbar));
+    assertArrayEquals(bcar, bhash.get(bcar));
   }
 
   @Test

@@ -22,10 +22,12 @@ import redis.clients.jedis.Endpoints;
 import redis.clients.jedis.RedisProtocol;
 import redis.clients.jedis.UnifiedJedis;
 import redis.clients.jedis.exceptions.JedisDataException;
+import redis.clients.jedis.exceptions.JedisException;
 import redis.clients.jedis.search.*;
 import redis.clients.jedis.search.schemafields.NumericField;
 import redis.clients.jedis.search.schemafields.TagField;
 import redis.clients.jedis.search.schemafields.TextField;
+import redis.clients.jedis.search.aggr.AggregateIterator;
 import redis.clients.jedis.search.aggr.AggregationBuilder;
 import redis.clients.jedis.search.aggr.AggregationResult;
 import redis.clients.jedis.search.aggr.Reducers;
@@ -188,6 +190,70 @@ public abstract class SearchDefaultDialectCommandsTestBase {
     assertNotNull(r1);
     assertEquals("abc", r1.getString("name"));
     assertEquals(10, r1.getLong("sum"));
+  }
+
+  // Query parameters are a syntax error in DIALECT 1, the default of the server.
+  private static final String PARAMS_QUERY = "@numval:[$min $max]";
+
+  private Map<String, Object> createIndexAndQueryParams() {
+    assertOK(jedis.ftCreate(INDEX, NumericField.of("numval")));
+
+    jedis.hset("1", "numval", "1");
+    jedis.hset("2", "numval", "2");
+    jedis.hset("3", "numval", "3");
+
+    Map<String, Object> params = new HashMap<>();
+    params.put("min", 1);
+    params.put("max", 2);
+    return params;
+  }
+
+  @Test
+  public void aggregateIteratorUsesDefaultDialect() {
+    AggregationBuilder aggr = new AggregationBuilder(PARAMS_QUERY).load("@numval")
+        .params(createIndexAndQueryParams()).cursor(10);
+
+    try (AggregateIterator iterator = jedis.ftAggregateIterator(INDEX, aggr)) {
+      assertEquals(2, iterator.next().getRows().size());
+    }
+  }
+
+  @Test
+  public void aggregateIteratorUsesConfiguredDialect() {
+    Map<String, Object> params = createIndexAndQueryParams();
+    jedis.setDefaultSearchDialect(1);
+
+    AggregationBuilder dialect1 = new AggregationBuilder(PARAMS_QUERY).load("@numval")
+        .params(params).cursor(10);
+    JedisException error = assertThrows(JedisException.class,
+      () -> jedis.ftAggregateIterator(INDEX, dialect1));
+    assertThat(error.getCause().getMessage(), containsString("Syntax error"));
+
+    AggregationBuilder dialect2 = new AggregationBuilder(PARAMS_QUERY).load("@numval")
+        .params(params).cursor(10).dialect(2);
+    try (AggregateIterator iterator = jedis.ftAggregateIterator(INDEX, dialect2)) {
+      assertEquals(2, iterator.next().getRows().size());
+    }
+  }
+
+  @Test
+  public void aggregateIterationUsesDefaultDialect() {
+    AggregationBuilder aggr = new AggregationBuilder(PARAMS_QUERY).load("@numval")
+        .params(createIndexAndQueryParams()).cursor(10);
+
+    assertEquals(2, jedis.ftAggregateIteration(INDEX, aggr).nextBatchList().size());
+  }
+
+  @Test
+  public void searchIterationUsesDefaultDialect() {
+    Map<String, Object> params = createIndexAndQueryParams();
+
+    assertEquals(2,
+      jedis.ftSearchIteration(10, INDEX, PARAMS_QUERY, FTSearchParams.searchParams().params(params))
+          .nextBatchList().size());
+
+    Query query = new Query(PARAMS_QUERY).addParam("min", 1).addParam("max", 2);
+    assertEquals(2, jedis.ftSearchIteration(10, INDEX, query).nextBatchList().size());
   }
 
   @Test

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.*;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Collections;
 
@@ -31,6 +32,8 @@ import redis.clients.jedis.providers.ConnectionProvider;
 import redis.clients.jedis.json.JsonObjectMapper;
 import redis.clients.jedis.json.Path2;
 import redis.clients.jedis.search.FTSearchParams;
+import redis.clients.jedis.search.aggr.AggregateIterator;
+import redis.clients.jedis.search.aggr.AggregationBuilder;
 
 @ExtendWith(MockitoExtension.class)
 class ClientBuilderTest {
@@ -85,6 +88,29 @@ class ClientBuilderTest {
     verify(exec, atLeastOnce()).executeCommand(cap.capture());
     List<String> args = argsToStrings(cap.getValue());
     assertThat(args, contains("FT.SEARCH", "idx", "q", "DIALECT", "3"));
+  }
+
+  @Test
+  void appliesSearchDialectToAggregateIterator() {
+    Connection connection = mock(Connection.class);
+    when(connection.executeCommand(any(CommandArguments.class)))
+        .thenReturn(Arrays.asList(Collections.singletonList(0L), 0L));
+    doReturn(Collections.singletonMap("node", connection)).when(provider)
+        .getPrimaryNodesConnectionMap();
+
+    try (
+        RedisClient client = RedisClient.builder().commandExecutor(exec)
+            .connectionProvider(provider).searchDialect(3).build();
+        AggregateIterator iterator = client.ftAggregateIterator("idx",
+          new AggregationBuilder("q").cursor(10))) {
+
+      ArgumentCaptor<CommandArguments> argsCap = ArgumentCaptor.forClass(CommandArguments.class);
+      verify(connection).executeCommand(argsCap.capture());
+      List<String> args = argsToStrings(
+        new CommandObject<>(argsCap.getValue(), BuilderFactory.RAW_OBJECT));
+      assertThat(args,
+        contains("FT.AGGREGATE", "idx", "q", "WITHCURSOR", "COUNT", "10", "DIALECT", "3"));
+    }
   }
 
   @Test

@@ -5775,6 +5775,11 @@ public class CommandObjects {
     this.searchDialect.set(dialect);
   }
 
+  // For the search iterators, which build their commands outside of this class.
+  int getDefaultSearchDialect() {
+    return searchDialect.get();
+  }
+
   private class SearchProfileResponseBuilder<T> extends Builder<Map.Entry<T, ProfilingInfo>> {
 
     private static final String PROFILE_STR_REDIS7 = "profile";

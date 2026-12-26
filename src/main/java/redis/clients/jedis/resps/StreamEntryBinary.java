@@ -1,6 +1,7 @@
 package redis.clients.jedis.resps;
 
 import java.io.IOException;
+import java.io.OptionalDataException;
 import java.io.Serializable;
 import java.util.Map;
 import redis.clients.jedis.StreamEntryID;
@@ -72,10 +73,20 @@ public class StreamEntryBinary implements Serializable {
   private void writeObject(java.io.ObjectOutputStream out) throws IOException {
     out.writeUnshared(this.id);
     out.writeUnshared(this.fields);
+    out.writeObject(this.millisElapsedFromDelivery);
+    out.writeObject(this.deliveredCount);
   }
 
   private void readObject(java.io.ObjectInputStream in) throws IOException, ClassNotFoundException {
     this.id = (StreamEntryID) in.readUnshared();
     this.fields = (Map<byte[], byte[]>) in.readUnshared();
+    try {
+      this.millisElapsedFromDelivery = (Long) in.readObject();
+    } catch (OptionalDataException e) {
+      // Older entries ended after the fields map.
+      if (e.eof) return;
+      throw e;
+    }
+    this.deliveredCount = (Long) in.readObject();
   }
 }

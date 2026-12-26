@@ -33,6 +33,28 @@ public class JedisByteHashMapTest {
     map2.clear();
   }
 
+  @Test
+  public void entrySetValueWritesThrough() {
+    for (Map<byte[], byte[]> m : Arrays.asList(map, map2)) {
+      m.put(keys[0], vals[0]);
+      Entry<byte[], byte[]> entry = m.entrySet().iterator().next();
+      assertArrayEquals(vals[0], entry.setValue(vals[1]));
+      assertArrayEquals(vals[1], entry.getValue());
+      assertArrayEquals(vals[1], m.get(keys[0].clone()));
+    }
+  }
+
+  @Test
+  public void replaceAllUpdatesMappings() {
+    for (Map<byte[], byte[]> m : Arrays.asList(map, map2)) {
+      m.put(keys[0], vals[0]);
+      m.put(keys[1], vals[1]);
+      m.replaceAll((key, value) -> key);
+      assertArrayEquals(keys[0], m.get(keys[0]));
+      assertArrayEquals(keys[1], m.get(keys[1]));
+    }
+  }
+
   private boolean arrayContainsKey(byte[][] arr, byte[] key) {
     for (byte[] anArr : arr) {
       if (Arrays.equals(anArr, key)) {

@@ -30,13 +30,10 @@ public class JedisByteHashMap implements Map<byte[], byte[]>, Cloneable, Seriali
   }
 
   @Override
-  public Set<java.util.Map.Entry<byte[], byte[]>> entrySet() {
-    Iterator<java.util.Map.Entry<ByteArrayWrapper, byte[]>> iterator = internalMap.entrySet()
-        .iterator();
+  public Set<Entry<byte[], byte[]>> entrySet() {
     LinkedHashSet<Entry<byte[], byte[]>> hashSet = new LinkedHashSet<>();
-    while (iterator.hasNext()) {
-      Entry<ByteArrayWrapper, byte[]> entry = iterator.next();
-      hashSet.add(new JedisByteEntry(entry.getKey().data, entry.getValue()));
+    for (Entry<ByteArrayWrapper, byte[]> entry : internalMap.entrySet()) {
+      hashSet.add(new JedisByteEntry(entry));
     }
     return hashSet;
   }
@@ -123,28 +120,25 @@ public class JedisByteHashMap implements Map<byte[], byte[]>, Cloneable, Seriali
   }
 
   private static final class JedisByteEntry implements Entry<byte[], byte[]> {
-    private byte[] value;
-    private byte[] key;
+    private final Entry<ByteArrayWrapper, byte[]> entry;
 
-    public JedisByteEntry(byte[] key, byte[] value) {
-      this.key = key;
-      this.value = value;
+    JedisByteEntry(Entry<ByteArrayWrapper, byte[]> entry) {
+      this.entry = entry;
     }
 
     @Override
     public byte[] getKey() {
-      return this.key;
+      return entry.getKey().data;
     }
 
     @Override
     public byte[] getValue() {
-      return this.value;
+      return entry.getValue();
     }
 
     @Override
     public byte[] setValue(byte[] value) {
-      this.value = value;
-      return value;
+      return entry.setValue(value);
     }
 
   }

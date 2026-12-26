@@ -10,6 +10,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -65,6 +66,15 @@ public class BuilderTest {
 
     InputStream is = new ByteArrayInputStream(fullResponse);
     return (ArrayList<Object>) Protocol.read(new RedisInputStream(is));
+  }
+
+  @Test
+  public void buildMapWithIntegerAndStringKeys() {
+    Object data = parseRespResponse("%2\r\n:1\r\n+number\r\n$1\r\n1\r\n+text\r\n");
+    Map<?, ?> result = (Map<?, ?>) BuilderFactory.AGGRESSIVE_ENCODED_OBJECT.build(data);
+
+    assertEquals("number", result.get(1L));
+    assertEquals("text", result.get("1"));
   }
 
   @Test

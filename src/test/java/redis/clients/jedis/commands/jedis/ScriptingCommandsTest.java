@@ -169,6 +169,17 @@ public class ScriptingCommandsTest extends JedisCommandsTestBase {
   }
 
   @Test
+  public void evalMapWithNumericKeys() {
+    Object reply = jedis.eval("return {map = {[42] = 'answer'}}");
+
+    if (protocol == RedisProtocol.RESP3) {
+      assertEquals(Collections.singletonMap(42L, "answer"), reply);
+    } else {
+      assertEquals(Arrays.asList(42L, "answer"), reply);
+    }
+  }
+
+  @Test
   public void evalNoArgs() {
     String script = "return KEYS[1]";
     List<String> keys = new ArrayList<String>();

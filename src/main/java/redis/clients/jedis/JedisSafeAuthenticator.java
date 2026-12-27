@@ -81,6 +81,15 @@ class JedisSafeAuthenticator {
     }
   }
 
+  /**
+   * Detaches from the current connection and removes its post-authentication hook. A hook that
+   * outlives the command loop it belongs to would re-authenticate a connection this authenticator
+   * no longer drives, which by then may already serve someone else.
+   */
+  protected void unregisterFromAuthentication() {
+    registerForAuthentication(null);
+  }
+
   protected void registerForAuthentication(Connection newClient) {
     Connection oldClient = this.client;
     if (oldClient == newClient) return;
@@ -94,6 +103,11 @@ class JedisSafeAuthenticator {
   }
 
   private void safeReAuthenticate(Token token) {
+    Connection client = this.client;
+    if (client == null) {
+      // Detached while the renewal was already iterating its copy-on-write hook snapshot.
+      return;
+    }
     byte[] rawPass = null;
     byte[] rawUser = null;
     try {

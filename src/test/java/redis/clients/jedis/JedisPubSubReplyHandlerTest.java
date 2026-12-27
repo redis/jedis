@@ -1,5 +1,6 @@
 package redis.clients.jedis;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -7,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -225,6 +227,60 @@ public class JedisPubSubReplyHandlerTest {
 
     assertTrue(pongReceived.get());
     assertEquals(argument ? "payload" : null, pong.get());
+    verify(listener, never()).onConnectionAuthenticationError(any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = { false, true })
+  public void endedSubscriptionUnregistersItsAuthenticationHook(boolean patterns) throws Exception {
+    JedisPubSub pubSub = stringPubSub();
+
+    runSubscription(pubSub, patterns ? "channel*" : "channel", patterns, pubSub::ping);
+
+    assertHookDetached();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = { false, true })
+  public void endedShardedSubscriptionUnregistersItsAuthenticationHook(boolean binary)
+      throws Exception {
+    Runnable renew = () -> authHook.get()
+        .accept(new SimpleToken("default", "password", 0, 0, null));
+    if (binary) {
+      BinaryJedisShardedPubSub pubSub = new BinaryJedisShardedPubSub() {
+        @Override
+        public void onSSubscribe(byte[] channel, int count) {
+          subscribed.countDown();
+        }
+      };
+      runSubscription(() -> pubSub.proceed(connection, SafeEncoder.encode("channel")), renew,
+        pubSub::sunsubscribe, pubSub::getSubscribedChannels);
+    } else {
+      JedisShardedPubSub pubSub = new JedisShardedPubSub() {
+        @Override
+        public void onSSubscribe(String channel, int count) {
+          subscribed.countDown();
+        }
+      };
+      runSubscription(() -> pubSub.proceed(connection, "channel"), renew, pubSub::sunsubscribe,
+        pubSub::getSubscribedChannels);
+    }
+
+    assertHookDetached();
+  }
+
+  /**
+   * The connection goes back to the pool when {@code proceed} returns, so the hook must be gone by
+   * then, and a renewal that is already iterating the hook snapshot must leave the connection
+   * alone.
+   */
+  private void assertHookDetached() {
+    Consumer<Token> hook = authHook.get();
+    verify(authXManager).removePostAuthenticationHook(hook);
+
+    clearInvocations(connection);
+    assertDoesNotThrow(() -> hook.accept(new SimpleToken("default", "password", 0, 0, null)));
+    verify(connection, never()).sendCommand(any(CommandArguments.class));
     verify(listener, never()).onConnectionAuthenticationError(any());
   }
 

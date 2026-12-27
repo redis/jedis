@@ -65,8 +65,14 @@ public abstract class JedisShardedPubSubBase<T> {
       ssubscribe(channels);
       process();
     } finally {
-      authenticator.client.setActiveSubscription(false);
-      authenticator.client.rollbackTimeout();
+      try {
+        authenticator.client.setActiveSubscription(false);
+        authenticator.client.rollbackTimeout();
+      } finally {
+        // The connection leaves this loop here (back to the pool for a pooled client), so its
+        // post-authentication hook must go with it.
+        authenticator.unregisterFromAuthentication();
+      }
     }
   }
 

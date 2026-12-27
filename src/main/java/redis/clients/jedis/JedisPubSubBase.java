@@ -99,8 +99,14 @@ public abstract class JedisPubSubBase<T> {
       subscribe(channels);
       process();
     } finally {
-      authenticator.client.setActiveSubscription(false);
-      authenticator.client.rollbackTimeout();
+      try {
+        authenticator.client.setActiveSubscription(false);
+        authenticator.client.rollbackTimeout();
+      } finally {
+        // The connection leaves this loop here (back to the pool for a pooled client), so its
+        // post-authentication hook must go with it.
+        authenticator.unregisterFromAuthentication();
+      }
     }
   }
 
@@ -112,8 +118,14 @@ public abstract class JedisPubSubBase<T> {
       psubscribe(patterns);
       process();
     } finally {
-      authenticator.client.setActiveSubscription(false);
-      authenticator.client.rollbackTimeout();
+      try {
+        authenticator.client.setActiveSubscription(false);
+        authenticator.client.rollbackTimeout();
+      } finally {
+        // The connection leaves this loop here (back to the pool for a pooled client), so its
+        // post-authentication hook must go with it.
+        authenticator.unregisterFromAuthentication();
+      }
     }
   }
 

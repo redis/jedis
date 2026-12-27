@@ -1,9 +1,14 @@
 package redis.clients.jedis.resps;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
+
+import redis.clients.jedis.util.KeyValue;
 
 // TODO: remove
 public class AccessControlUser {
@@ -16,7 +21,7 @@ public class AccessControlUser {
   private final String keys;
   private final List<String> channelsList;
   private final String channels;
-  private final List<String> selectors;
+  private final List<Map<String, String>> selectors;
 
   public AccessControlUser(Map<String, Object> map) {
     this.userInfo = map;
@@ -51,7 +56,30 @@ public class AccessControlUser {
       this.channelsList = Arrays.asList(this.channels.split(" "));
     }
 
-    this.selectors = (List<String>) map.get("selectors");
+    this.selectors = toSelectors(map.get("selectors"));
+  }
+
+  // a selector is a flat field/value list with RESP2 and a list of KeyValue pairs with RESP3
+  private static List<Map<String, String>> toSelectors(Object reply) {
+    if (reply == null) {
+      return null;
+    }
+    List<Map<String, String>> list = new ArrayList<>();
+    for (Object selector : (List<Object>) reply) {
+      Map<String, String> fields = new LinkedHashMap<>();
+      Iterator<Object> iterator = ((List<Object>) selector).iterator();
+      while (iterator.hasNext()) {
+        Object next = iterator.next();
+        if (next instanceof KeyValue) {
+          KeyValue<String, String> kv = (KeyValue<String, String>) next;
+          fields.put(kv.getKey(), kv.getValue());
+        } else {
+          fields.put((String) next, (String) iterator.next());
+        }
+      }
+      list.add(fields);
+    }
+    return list;
   }
 
   private static String joinStrings(List<String> list) {
@@ -103,7 +131,11 @@ public class AccessControlUser {
     return channels;
   }
 
-  public List<String> getSelectors() {
+  /**
+   * @return the user's selectors, one map per selector with its {@code commands}, {@code keys} and
+   *         {@code channels} rules
+   */
+  public List<Map<String, String>> getSelectors() {
     return selectors;
   }
 

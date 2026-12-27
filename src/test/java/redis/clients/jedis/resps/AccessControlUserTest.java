@@ -44,12 +44,12 @@ public class AccessControlUserTest {
 
   @Test
   public void selectorsFromResp2Reply() {
-    assertSelector(parse(RESP2_REPLY).getSelectors());
+    assertSelector(parse(RESP2_REPLY).getSelectorsList());
   }
 
   @Test
   public void selectorsFromResp3Reply() {
-    assertSelector(parse(RESP3_REPLY).getSelectors());
+    assertSelector(parse(RESP3_REPLY).getSelectorsList());
   }
 
   private static void assertSelector(List<Map<String, String>> selectors) {

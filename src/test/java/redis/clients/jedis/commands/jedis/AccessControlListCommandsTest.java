@@ -153,7 +153,7 @@ public class AccessControlListCommandsTest extends JedisCommandsTestBase {
   public void aclGetUserSelectors() {
     jedis.aclSetUser(USER_NAME, "on", "nopass", "~k*", "+get", "(~x* &ch* +set)");
 
-    List<Map<String, String>> selectors = jedis.aclGetUser(USER_NAME).getSelectors();
+    List<Map<String, String>> selectors = jedis.aclGetUser(USER_NAME).getSelectorsList();
     assertEquals(1, selectors.size());
     assertThat(selectors.get(0).get("commands"), containsString("+set"));
     assertEquals("~x*", selectors.get(0).get("keys"));

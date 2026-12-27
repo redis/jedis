@@ -21,7 +21,8 @@ public class AccessControlUser {
   private final String keys;
   private final List<String> channelsList;
   private final String channels;
-  private final List<Map<String, String>> selectors;
+  private final List<String> selectors;
+  private final List<Map<String, String>> selectorsList;
 
   public AccessControlUser(Map<String, Object> map) {
     this.userInfo = map;
@@ -56,7 +57,8 @@ public class AccessControlUser {
       this.channelsList = Arrays.asList(this.channels.split(" "));
     }
 
-    this.selectors = toSelectors(map.get("selectors"));
+    this.selectors = (List<String>) map.get("selectors");
+    this.selectorsList = toSelectors(map.get("selectors"));
   }
 
   // a selector is a flat field/value list with RESP2 and a list of KeyValue pairs with RESP3
@@ -132,11 +134,21 @@ public class AccessControlUser {
   }
 
   /**
+   * @deprecated Since 8.2. The elements are the raw selector replies, not strings; use
+   *             {@link #getSelectorsList()} instead.
+   */
+  @Deprecated
+  public List<String> getSelectors() {
+    return selectors;
+  }
+
+  /**
    * @return the user's selectors, one map per selector with its {@code commands}, {@code keys} and
    *         {@code channels} rules
+   * @since 8.2
    */
-  public List<Map<String, String>> getSelectors() {
-    return selectors;
+  public List<Map<String, String>> getSelectorsList() {
+    return selectorsList;
   }
 
   @Override

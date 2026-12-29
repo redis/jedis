@@ -104,6 +104,21 @@ public class ClientSetInfoConfigTest {
   }
 
   @Test
+  public void builderNameValidation() {
+    DriverInfo.builder().name("my-custom-client");
+    DriverInfo.builder().name("my_client_2.13");
+
+    // The name travels verbatim as the CLIENT SETINFO LIB-NAME argument, so it has to satisfy
+    // the same character rule the server enforces on it.
+    assertThrows(JedisValidationException.class, () -> DriverInfo.builder().name("my client"));
+    assertThrows(JedisValidationException.class, () -> DriverInfo.builder().name("my\nclient"));
+    assertThrows(JedisValidationException.class, () -> DriverInfo.builder().name(""));
+    Arrays.asList('(', ')', '[', ']', '{', '}')
+        .forEach(brace -> assertThrows(JedisValidationException.class,
+          () -> DriverInfo.builder().name("client" + brace)));
+  }
+
+  @Test
   public void builderCustomName() {
     DriverInfo driverInfo = DriverInfo.builder().name("my-custom-client").build();
     assertEquals("my-custom-client", driverInfo.getName());

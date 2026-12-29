@@ -30,6 +30,31 @@ public class AccessControlUserTest {
       + "%3\r\n$8\r\ncommands\r\n$10\r\n-@all +set\r\n$4\r\nkeys\r\n$3\r\n~x*\r\n"
       + "$8\r\nchannels\r\n$4\r\n&ch*\r\n";
 
+  // ACL GETUSER replies for:
+  // ACL SETUSER selector-user on nopass ~k* +get (~x* +set) (&ch* +publish) (+ping)
+  // Redis sends every field of a selector and leaves the rules it does not have empty.
+  private static final String RESP2_MULTI_SELECTOR_REPLY = "*12\r\n"
+      + "$5\r\nflags\r\n*3\r\n$2\r\non\r\n$6\r\nnopass\r\n$16\r\nsanitize-payload\r\n"
+      + "$9\r\npasswords\r\n*0\r\n" + "$8\r\ncommands\r\n$10\r\n-@all +get\r\n"
+      + "$4\r\nkeys\r\n$3\r\n~k*\r\n" + "$8\r\nchannels\r\n$0\r\n\r\n" + "$9\r\nselectors\r\n*3\r\n"
+      + "*6\r\n$8\r\ncommands\r\n$10\r\n-@all +set\r\n$4\r\nkeys\r\n$3\r\n~x*\r\n"
+      + "$8\r\nchannels\r\n$0\r\n\r\n"
+      + "*6\r\n$8\r\ncommands\r\n$14\r\n-@all +publish\r\n$4\r\nkeys\r\n$0\r\n\r\n"
+      + "$8\r\nchannels\r\n$4\r\n&ch*\r\n"
+      + "*6\r\n$8\r\ncommands\r\n$11\r\n-@all +ping\r\n$4\r\nkeys\r\n$0\r\n\r\n"
+      + "$8\r\nchannels\r\n$0\r\n\r\n";
+
+  private static final String RESP3_MULTI_SELECTOR_REPLY = "%6\r\n"
+      + "$5\r\nflags\r\n~3\r\n$2\r\non\r\n$6\r\nnopass\r\n$16\r\nsanitize-payload\r\n"
+      + "$9\r\npasswords\r\n*0\r\n" + "$8\r\ncommands\r\n$10\r\n-@all +get\r\n"
+      + "$4\r\nkeys\r\n$3\r\n~k*\r\n" + "$8\r\nchannels\r\n$0\r\n\r\n" + "$9\r\nselectors\r\n*3\r\n"
+      + "%3\r\n$8\r\ncommands\r\n$10\r\n-@all +set\r\n$4\r\nkeys\r\n$3\r\n~x*\r\n"
+      + "$8\r\nchannels\r\n$0\r\n\r\n"
+      + "%3\r\n$8\r\ncommands\r\n$14\r\n-@all +publish\r\n$4\r\nkeys\r\n$0\r\n\r\n"
+      + "$8\r\nchannels\r\n$4\r\n&ch*\r\n"
+      + "%3\r\n$8\r\ncommands\r\n$11\r\n-@all +ping\r\n$4\r\nkeys\r\n$0\r\n\r\n"
+      + "$8\r\nchannels\r\n$0\r\n\r\n";
+
   private static AccessControlUser parse(String reply) {
     Object data = Protocol
         .read(new RedisInputStream(new ByteArrayInputStream(SafeEncoder.encode(reply))));
@@ -46,11 +71,33 @@ public class AccessControlUserTest {
     assertSelector(parse(RESP3_REPLY).getSelectorsList());
   }
 
+  @Test
+  public void selectorsWithEmptyRulesFromResp2Reply() {
+    assertSelectorsWithEmptyRules(parse(RESP2_MULTI_SELECTOR_REPLY).getSelectorsList());
+  }
+
+  @Test
+  public void selectorsWithEmptyRulesFromResp3Reply() {
+    assertSelectorsWithEmptyRules(parse(RESP3_MULTI_SELECTOR_REPLY).getSelectorsList());
+  }
+
   private static void assertSelector(List<Map<String, String>> selectors) {
     assertEquals(1, selectors.size());
-    Map<String, String> selector = selectors.get(0);
-    assertEquals("-@all +set", selector.get("commands"));
-    assertEquals("~x*", selector.get("keys"));
-    assertEquals("&ch*", selector.get("channels"));
+    assertSelector(selectors.get(0), "-@all +set", "~x*", "&ch*");
+  }
+
+  private static void assertSelectorsWithEmptyRules(List<Map<String, String>> selectors) {
+    assertEquals(3, selectors.size());
+    assertSelector(selectors.get(0), "-@all +set", "~x*", "");
+    assertSelector(selectors.get(1), "-@all +publish", "", "&ch*");
+    assertSelector(selectors.get(2), "-@all +ping", "", "");
+  }
+
+  private static void assertSelector(Map<String, String> selector, String commands, String keys,
+      String channels) {
+    assertEquals(3, selector.size());
+    assertEquals(commands, selector.get("commands"));
+    assertEquals(keys, selector.get("keys"));
+    assertEquals(channels, selector.get("channels"));
   }
 }

@@ -1,14 +1,19 @@
 package redis.clients.jedis;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static redis.clients.jedis.util.SafeEncoder.encode;
+
+import java.util.Arrays;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -80,6 +85,23 @@ class PipelineSyncFailureTest {
 
     assertSame(error, assertThrows(Error.class, pipeline::sync));
     assertSame(error, assertThrows(JedisException.class, reply::get).getCause());
+    assertFalse(pipeline.hasPipelinedResponse());
+  }
+
+  /** Every reply has been read by then, so a reply that cannot be decoded affects no other. */
+  @Test
+  void syncAndReturnAllDecodeFailureLeavesNoResponseQueued() {
+    doReturn(Arrays.asList(encode("1"), encode("not a number"), encode("3"))).when(connection)
+        .getMany(3);
+    Pipeline pipeline = new Pipeline(connection);
+    Response<String> before = pipeline.get("a");
+    pipeline.incrByFloat("b", 1.5);
+    Response<String> after = pipeline.get("c");
+
+    assertThrows(NumberFormatException.class, pipeline::syncAndReturnAll);
+
+    assertEquals("1", before.get());
+    assertEquals("3", after.get());
     assertFalse(pipeline.hasPipelinedResponse());
   }
 }

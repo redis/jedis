@@ -17,6 +17,7 @@ import static redis.clients.jedis.util.RedisVersionUtil.getRedisVersion;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import io.redis.test.annotations.ConditionalOnEnv;
 import io.redis.test.annotations.SinceRedisVersion;
@@ -145,6 +146,18 @@ public class AccessControlListCommandsTest extends JedisCommandsTestBase {
     assertThat(userInfo.getCommands(), containsString("+@all"));
     assertThat(userInfo.getCommands(), containsString("-@string"));
     assertThat(userInfo.getCommands(), containsString("+debug|digest"));
+  }
+
+  @Test
+  @SinceRedisVersion("7.0.0")
+  public void aclGetUserSelectors() {
+    jedis.aclSetUser(USER_NAME, "on", "nopass", "~k*", "+get", "(~x* &ch* +set)");
+
+    List<Map<String, String>> selectors = jedis.aclGetUser(USER_NAME).getSelectorsList();
+    assertEquals(1, selectors.size());
+    assertThat(selectors.get(0).get("commands"), containsString("+set"));
+    assertEquals("~x*", selectors.get(0).get("keys"));
+    assertEquals("&ch*", selectors.get(0).get("channels"));
   }
 
   @Test

@@ -141,14 +141,18 @@ public final class DriverInfo {
      * <p>
      * This overrides the default name ("Jedis"). Use this when you want to completely customize the
      * library identification.
+     * <p>
+     * The name is sent as the {@code CLIENT SETINFO LIB-NAME} argument, so it must not contain
+     * spaces, newlines, non-printable characters or brace characters.
      * @param name the library name, must not be {@code null}
      * @return this builder
-     * @throws JedisValidationException if name is {@code null}
+     * @throws JedisValidationException if name is {@code null}, empty, or has invalid format
      */
     public Builder name(String name) {
       if (name == null) {
         throw new JedisValidationException("Name must not be null");
       }
+      validateDriverField(name, "Name");
       this.name = name;
       return this;
     }

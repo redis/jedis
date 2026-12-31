@@ -24,8 +24,6 @@ public abstract class JedisCommandIterationBase<B, D> {
 
   private final Queue<Map.Entry> connections;
 
-  private Map.Entry connection;
-
   private B lastReply;
 
   private boolean roundRobinCompleted;
@@ -57,13 +55,8 @@ public abstract class JedisCommandIterationBase<B, D> {
       throw new NoSuchElementException();
     }
 
-    CommandArguments args;
-    if (iterationCompleted) {
-      connection = connections.poll();
-      args = initCommandArguments();
-    } else {
-      args = nextCommandArguments(lastReply);
-    }
+    Map.Entry connection = connections.element();
+    CommandArguments args = iterationCompleted ? initCommandArguments() : nextCommandArguments(lastReply);
 
     Object rawReply;
     if (connection.getValue() instanceof Connection) {
@@ -79,9 +72,8 @@ public abstract class JedisCommandIterationBase<B, D> {
     lastReply = builder.build(rawReply);
     iterationCompleted = isNodeCompleted(lastReply);
     if (iterationCompleted) {
-      if (connections.isEmpty()) {
-        roundRobinCompleted = true;
-      }
+      connections.remove();
+      roundRobinCompleted = connections.isEmpty();
     }
     return lastReply;
   }

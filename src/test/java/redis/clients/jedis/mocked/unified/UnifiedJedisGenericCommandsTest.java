@@ -28,6 +28,7 @@ import redis.clients.jedis.CommandArguments;
 import redis.clients.jedis.Connection;
 import redis.clients.jedis.ScanIteration;
 import redis.clients.jedis.args.ExpiryOption;
+import redis.clients.jedis.exceptions.JedisConnectionException;
 import redis.clients.jedis.params.MigrateParams;
 import redis.clients.jedis.params.RestoreParams;
 import redis.clients.jedis.params.ScanParams;
@@ -1145,6 +1146,21 @@ public class UnifiedJedisGenericCommandsTest extends UnifiedJedisMockedTestBase 
     assertThat(batch.getResult(), contains(key1, key2));
 
     verify(connectionProvider).getPrimaryNodesConnectionMap();
+  }
+
+  @Test
+  public void testScanIterationRetriesFirstBatchOnSameNode() {
+    Connection connection = mock(Connection.class);
+    when(connection.executeCommand(any(CommandArguments.class)))
+        .thenThrow(new JedisConnectionException("Connection unavailable"))
+        .thenReturn(Arrays.asList(SafeEncoder.encode("0"), Collections.singletonList(SafeEncoder.encode("key"))));
+    when(connectionProvider.getPrimaryNodesConnectionMap())
+        .thenAnswer(invocation -> Collections.singletonMap("primary", connection));
+
+    ScanIteration scan = jedis.scanIteration(10, "*");
+    assertThrows(JedisConnectionException.class, scan::nextBatch);
+    assertThat(scan.nextBatchList(), contains("key"));
+    assertTrue(scan.isIterationCompleted());
   }
 
   @Test

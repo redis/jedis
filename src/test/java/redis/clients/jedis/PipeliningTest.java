@@ -719,4 +719,23 @@ public class PipeliningTest extends JedisCommandsTestBase {
         ));
   }
 
+  @Test
+  public void closeAfterDecodeFailureKeepsTheClientUsable() {
+    // GET replies with a string, which the LONG builder cannot decode
+    CommandObject<Long> undecodable = new CommandObject<>(
+        new CommandArguments(Protocol.Command.GET).key("foo"), BuilderFactory.LONG);
+
+    Pipeline p = jedis.pipelined();
+    p.set("foo", "bar");
+    p.appendCommand(undecodable);
+    Response<String> after = p.get("foo");
+    assertThrows(ClassCastException.class, p::syncAndReturnAll);
+
+    p.close();
+
+    assertEquals("bar", after.get());
+    assertFalse(jedis.isBroken());
+    assertEquals("bar", jedis.get("foo"));
+  }
+
 }

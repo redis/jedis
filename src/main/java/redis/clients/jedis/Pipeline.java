@@ -121,13 +121,19 @@ public class Pipeline extends AbstractPipeline implements DatabasePipelineComman
   public List<Object> syncAndReturnAll() {
     if (hasPipelinedResponse()) {
       List<Object> unformatted = readPipelinedReplies();
-      List<Object> formatted = new ArrayList<>();
+      // Hand out every reply before decoding any: a reply that fails to decode must not leave the
+      // later responses queued, or the next sync() waits for replies that were already read.
+      List<Response<?>> responses = new ArrayList<>(unformatted.size());
       for (Object rawReply : unformatted) {
         QueuedResponse<?> response = pipelinedResponses.poll();
         response.set(rawReply);
         if (response.isInternal()) {
           continue; // client-internal command; not part of the user's results
         }
+        responses.add(response);
+      }
+      List<Object> formatted = new ArrayList<>(responses.size());
+      for (Response<?> response : responses) {
         try {
           formatted.add(response.get());
         } catch (JedisDataException e) {

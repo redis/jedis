@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import static redis.clients.jedis.util.SafeEncoder.encode;
 
 import java.util.Arrays;
+import java.util.Collections;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -102,6 +103,23 @@ class PipelineSyncFailureTest {
 
     assertEquals("1", before.get());
     assertEquals("3", after.get());
+    assertFalse(pipeline.hasPipelinedResponse());
+  }
+
+  /** The next sync() must read only the replies of the commands added after the failure. */
+  @Test
+  void syncAfterDecodeFailureReadsOnlyTheNewReplies() {
+    doReturn(Arrays.asList(encode("not a number"), encode("2"))).when(connection).getMany(2);
+    doReturn(Collections.singletonList(encode("3"))).when(connection).getMany(1);
+    Pipeline pipeline = new Pipeline(connection);
+    pipeline.incrByFloat("a", 1.5);
+    pipeline.get("b");
+    assertThrows(NumberFormatException.class, pipeline::syncAndReturnAll);
+
+    Response<String> next = pipeline.get("c");
+    pipeline.sync();
+
+    assertEquals("3", next.get());
     assertFalse(pipeline.hasPipelinedResponse());
   }
 }

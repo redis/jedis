@@ -93,15 +93,7 @@ public abstract class AbstractCache implements Cache {
       boolean removed = removeFromStore(cacheKey);
       getEvictionPolicy().reset(cacheKey);
 
-      // removing it from redisKeysToCacheKeys as well
-      // TODO: considering not doing it, what is the impact of not doing it ??
-      for (Object redisKey : cacheKey.getRedisKeys()) {
-        ByteBuffer mapKey = makeKeyForRedisKeysToCacheKeys(redisKey);
-        Set<CacheKey<?>> cacheKeysRelatedtoRedisKey = redisKeysToCacheKeys.get(mapKey);
-        if (cacheKeysRelatedtoRedisKey != null) {
-          cacheKeysRelatedtoRedisKey.remove(cacheKey);
-        }
-      }
+      removeFromRedisKeysToCacheKeys(cacheKey);
       return removed;
     } finally {
       lock.unlock();
@@ -124,12 +116,13 @@ public abstract class AbstractCache implements Cache {
     try {
       final ByteBuffer mapKey = makeKeyForRedisKeysToCacheKeys(key);
 
-      Set<CacheKey<?>> commands = redisKeysToCacheKeys.get(mapKey);
+      Set<CacheKey<?>> commands = redisKeysToCacheKeys.remove(mapKey);
       List<CacheKey> cacheKeys = new ArrayList<>();
       if (commands != null) {
         cacheKeys.addAll(commands.stream().filter(this::removeFromStore).collect(Collectors.toList()));
         stats.invalidationByServer(cacheKeys.size());
-        redisKeysToCacheKeys.remove(mapKey);
+        // multi-key commands are also registered under their other keys
+        commands.forEach(this::removeFromRedisKeysToCacheKeys);
       }
       stats.invalidationMessages();
       return cacheKeys;
@@ -219,6 +212,23 @@ public abstract class AbstractCache implements Cache {
   protected abstract boolean containsKeyInStore(CacheKey cacheKey);
 
   // End of abstract methods to be implemented by the concrete classes
+
+  /**
+   * Unregisters the cache key from all of its Redis keys. Redis keys without any cache key left are
+   * removed, otherwise the map would grow with every key ever read, regardless of the maximum size.
+   */
+  private void removeFromRedisKeysToCacheKeys(CacheKey<?> cacheKey) {
+    for (Object redisKey : cacheKey.getRedisKeys()) {
+      ByteBuffer mapKey = makeKeyForRedisKeysToCacheKeys(redisKey);
+      Set<CacheKey<?>> cacheKeys = redisKeysToCacheKeys.get(mapKey);
+      if (cacheKeys != null) {
+        cacheKeys.remove(cacheKey);
+        if (cacheKeys.isEmpty()) {
+          redisKeysToCacheKeys.remove(mapKey);
+        }
+      }
+    }
+  }
 
   /**
    * Normalizes Redis keys to ByteBuffer for use as map keys in {@link #redisKeysToCacheKeys}.
